@@ -387,7 +387,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
    Click the island and it opens 440 wide into the Manager: its avatar and
    name, its last two lines, and a composer — a 32px pill, 13px text, an
    actions button at the leading edge and, at the trailing edge, the mic
-   (empty) or a 28px send (once there is text). The composer wears the web
+   (empty) or a 24px send (once there is text). The composer wears the web
    composer's tokens: the web app's sheet (the feed's chat_css_url,
    chat-tokens.js) is adopted after this one, and the island is always dark
    (data-theme="dark" on the root), so the sheet's dark block wins; these
