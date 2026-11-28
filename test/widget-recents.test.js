@@ -104,6 +104,7 @@ function fakeFeed () {
 }
 
 async function start ({ feed = fakeFeed() } = {}) {
+  const clock = { now: 1_000_000 }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cma-recents-'))
   const prefs = createPrefs({ file: path.join(dir, 'prefs.json'), platform: 'darwin' })
   const listeners = new Set()
@@ -111,13 +112,13 @@ async function start ({ feed = fakeFeed() } = {}) {
   const opened = []
   const electron = fakeElectron()
   const ipc = fakeIpc()
-  const widget = W.createWidgetController({ store, prefs, feed, getMainWindow: () => null, openBot: (id, url) => opened.push(url ? [id, url] : id), electron, platform: 'darwin', env: {} })
+  const widget = W.createWidgetController({ store, prefs, feed, getMainWindow: () => null, openBot: (id, url) => opened.push(url ? [id, url] : id), electron, platform: 'darwin', env: {}, clock: () => clock.now })
   widget.registerIpc(ipc)
   widget.sync()
   await tick()
   const win = electron.windows.at(-1)
   ipc.emit('cma-widget:hit-rects', win, { rects: [], dockHeight: 300 })
-  return { widget, ipc, win, feed, store, opened, electron }
+  return { widget, ipc, win, feed, store, opened, electron, clock }
 }
 
 const sentOn = (win, ch) => win.sent.filter(([c]) => c === ch).map(([, p]) => p)
@@ -220,9 +221,9 @@ test('a double-click turns the card into the chat; an answer that comes after th
   ipc.emit('cma-widget:recents', win, { bot_id: ADA, seat_y: 120 })
   await answer(feed, { status: 'ok', threads: THREADS })
   ipc.emit('cma-widget:open', win, ADA)
-  assert.equal(lastLayout(win).mode, 'chat')
+  assert.equal(lastLayout(win).mode, 'thread', 'the card grows into the chat (its own spring), no jump to the quick chat')
   assert.equal(lastLayout(win).botId, ADA)
-  assert.equal(win.getBounds().width, W.EXPANDED_WIDTH)
+  assert.deepEqual(feed.conversations.at(-1), [ADA, null], 'the bot\'s latest chat, unpinned')
 
   const late = await start()
   late.ipc.emit('cma-widget:recents', late.win, { bot_id: ADA, seat_y: 120 })
@@ -406,10 +407,11 @@ test('closing the chat that grew out of the card: into the seat in the wide wind
 })
 
 test('the back channel takes only the widget page, and only from a chat grown out of the card', async () => {
-  const { ipc, win, feed } = await start()
+  const { ipc, win, feed, clock } = await start()
   ipc.emit('cma-widget:recents', win, { bot_id: ADA, seat_y: 120 })
   await answer(feed, { status: 'ok', threads: ROWS })
-  ipc.emit('cma-widget:open', win, ADA) // the double-click chat: not from the card
+  clock.now += W.DOUBLE_CLICK_MS + 1
+  ipc.emit('cma-widget:open', win, ADA) // an Option-click later: the quick chat, not from the card
   const sent = win.sent.length
   ipc.emit('cma-widget:back', win)
   assert.equal(win.sent.length, sent)
@@ -438,4 +440,54 @@ test('a drag from the chat grown out of the card resets it: collapsed, no step b
   ipc.emit('cma-widget:open', win, ADA)
   await tick()
   assert.deepEqual(feed.conversations.at(-1), [ADA, null], 'the next chat is unpinned')
+})
+
+test('double-click glitches (t542u): the second click finishes the first click\'s motion, never a second one', async () => {
+  // The chat open: the first click closes it; the second leaves it closed (no reopen mid-spring).
+  {
+    const { ipc, win, feed } = await start()
+    ipc.emit('cma-widget:recents', win, { bot_id: ADA, seat_y: 120 })
+    await answer(feed, { status: 'ok', threads: [] }) // no chats: straight to the quick chat
+    assert.equal(lastLayout(win).mode, 'chat')
+    const before = win.sent.length
+    // A double-click right now on the same seat.
+    ipc.emit('cma-widget:recents', win, { bot_id: ADA, seat_y: 120 })
+    ipc.emit('cma-widget:open', win, ADA)
+    const layouts = win.sent.slice(before).filter(([c]) => c === 'cma-widget:layout').map(([, l]) => l)
+    assert.equal(layouts.length, 1, 'one motion')
+    assert.equal(layouts[0].closing, true)
+    assert.equal(layouts.filter((l) => l.expanded).length, 0, 'not reopened')
+  }
+  // A bot with no chats: the first click opens its chat; the second does not close it.
+  {
+    const { ipc, win, feed } = await start()
+    ipc.emit('cma-widget:recents', win, { bot_id: ADA, seat_y: 120 })
+    await answer(feed, { status: 'ok', threads: [] })
+    const before = win.sent.length
+    ipc.emit('cma-widget:open', win, ADA)
+    assert.equal(win.sent.slice(before).filter(([c]) => c === 'cma-widget:layout').length, 0, 'left open, no flicker')
+    assert.equal(lastLayout(win).expanded, true)
+  }
+  // Slower than a double-click: the open's own rules (again on the open chat closes it).
+  {
+    const { ipc, win, feed, clock } = await start()
+    ipc.emit('cma-widget:recents', win, { bot_id: ADA, seat_y: 120 })
+    await answer(feed, { status: 'ok', threads: [] })
+    clock.now += W.DOUBLE_CLICK_MS + 1
+    ipc.emit('cma-widget:open', win, ADA)
+    assert.equal(lastLayout(win).closing, true)
+  }
+})
+
+test('secondClickAction: morph, open, ignore or not a double-click', () => {
+  const last = { botId: 'a', at: 1000, result: 'opened' }
+  const base = { last, id: 'a', now: 1200, expanded: true, mode: 'recents', openBotId: 'a' }
+  assert.equal(W.secondClickAction(base), 'morph')
+  assert.equal(W.secondClickAction({ ...base, expanded: false }), 'open', 'the card was still loading')
+  assert.equal(W.secondClickAction({ ...base, mode: 'chat' }), 'ignore')
+  assert.equal(W.secondClickAction({ ...base, last: { ...last, result: 'closed' } }), 'ignore')
+  assert.equal(W.secondClickAction({ ...base, now: 1000 + W.DOUBLE_CLICK_MS + 1 }), null)
+  assert.equal(W.secondClickAction({ ...base, id: 'b' }), null)
+  assert.equal(W.secondClickAction({ ...base, last: null }), null)
+  assert.equal(W.secondClickAction({ ...base, now: 900 }), null, 'a clock that went back')
 })
