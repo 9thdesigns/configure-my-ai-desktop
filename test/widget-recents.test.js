@@ -103,7 +103,7 @@ function fakeFeed () {
   }
 }
 
-async function start ({ feed = fakeFeed() } = {}) {
+async function start ({ feed = fakeFeed(), onOpenChange } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cma-recents-'))
   const prefs = createPrefs({ file: path.join(dir, 'prefs.json'), platform: 'darwin' })
   const listeners = new Set()
@@ -111,7 +111,7 @@ async function start ({ feed = fakeFeed() } = {}) {
   const opened = []
   const electron = fakeElectron()
   const ipc = fakeIpc()
-  const widget = W.createWidgetController({ store, prefs, feed, getMainWindow: () => null, openBot: (id, url) => opened.push(url ? [id, url] : id), electron, platform: 'darwin', env: {} })
+  const widget = W.createWidgetController({ store, prefs, feed, getMainWindow: () => null, openBot: (id, url) => opened.push(url ? [id, url] : id), electron, platform: 'darwin', env: {}, onOpenChange })
   widget.registerIpc(ipc)
   widget.sync()
   await tick()
@@ -438,4 +438,14 @@ test('a drag from the chat grown out of the card resets it: collapsed, no step b
   ipc.emit('cma-widget:open', win, ADA)
   await tick()
   assert.deepEqual(feed.conversations.at(-1), [ADA, null], 'the next chat is unpinned')
+})
+
+test('the island hears which bot is open in the widget (its active row), only on a change', async () => {
+  const seen = []
+  const { ipc, win, feed } = await start({ onOpenChange: (id) => seen.push(id) })
+  ipc.emit('cma-widget:recents', win, { bot_id: ADA, seat_y: 120 })
+  await answer(feed, { status: 'ok', threads: THREADS })
+  ipc.emit('cma-widget:open-thread', win, { bot_id: ADA, thread_id: 't1' })
+  ipc.emit('cma-widget:collapse', win)
+  assert.deepEqual(seen, [ADA, null])
 })

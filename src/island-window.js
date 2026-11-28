@@ -23,7 +23,7 @@
 
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { validId, focusedBot, dockBots } = require('./widget-state')
+const { validId, focusedBot, dockBots, botById } = require('./widget-state')
 const { pendingFromState } = require('./widget-chat')
 const { widgetWindowOptions, validRects, cursorOverRects } = require('./widget-window')
 const placement = require('./widget-placement')
@@ -33,6 +33,7 @@ const { validAmbient } = require('./ambient')
 const composer = require('./island-composer')
 const actions = require('./island-actions')
 const { attachmentPayload, serverRefusal } = require('./screen-share')
+const { activeBots, trackRecency, MAX_STACK } = require('./island-active')
 
 const ISLAND_WIDTH = edges.EXPANDED_WIDTH // the open card
 const COMPACT_HEIGHT = edges.PILL_HEIGHT // the floating pill (island.css --pill-h)
@@ -112,6 +113,7 @@ const MODE_OF_CHIP = Object.freeze({
   waiting: 'question',
   approval: 'approval',
   screen: 'recording',
+  open: 'idle',
 })
 const islandMode = (chip) => MODE_OF_CHIP[chip?.kind] || 'idle'
 
@@ -122,9 +124,22 @@ const previews = (view) => Boolean(view && !view.idle && PREVIEW_MODES.includes(
 // What the island renderer is sent: the bot that needs the user, or the idle
 // pill. Never null — whether the island shows at all is the pref's call.
 // badge: how many things the bot has for the user (the avatar's badge).
-function islandView (state, options) {
-  const bot = islandBot(state)
-  const chip = islandChip(bot)
+// The bot whose chat is open in the widget, and nothing else going on: it
+// still leads the island (the dock's open face), calmly.
+const OPEN_CHIP = Object.freeze({ kind: 'open', label: 'Chatting' })
+
+// Who leads the pill: the focused bot when it has something to say, or a
+// bot waiting on the user (islandBot — a question never sits unseen); else
+// the most recently active dock bot (island-active.js), the widget's open
+// chat included.
+function leadBot (state, active) {
+  return islandBot(state) || (active[0] && botById(state, active[0].id)) || null
+}
+
+function islandView (state, options = {}) {
+  const active = activeBots(state, options)
+  const bot = leadBot(state, active)
+  const chip = islandChip(bot) || (bot && active.some((f) => f.id === bot.id) ? OPEN_CHIP : null)
   if (!bot || !chip) return islandIdleView(state, options)
   return {
     idle: false,
@@ -135,6 +150,17 @@ function islandView (state, options) {
     detail: bot.state.detail,
     pending: pendingFromState(bot),
   }
+}
+
+// The active row (island-active.js): the other active dock faces behind
+// the lead, most recent first — up to MAX_STACK faces with the lead, and
+// "+N" for the rest — each with the dock's badge fields. Applied last, so
+// a "New message", a recording or the screen indicator keeps the row.
+function withActiveRow (view, active) {
+  if (!view) return view
+  const others = (active || []).filter((f) => f.id !== view.bot?.id)
+  const faces = others.slice(0, MAX_STACK - 1)
+  return { ...view, stack: { faces, more: others.length - faces.length } }
 }
 
 // A reply that has just arrived (the widget's "response arrived" event):
@@ -264,6 +290,10 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   // A reply that just arrived ({ botId, mood }: the bot's mood then), shown
   // as "New message" until the user opens it or the bot moves on.
   let arrival = null
+  // The widget's open chat and each active dock bot's last step up
+  // (island-active.js trackRecency): the active row's order.
+  let openBotId = null
+  let recency = {}
   // The Manager composer (island-composer.js): open, the Manager's
   // conversation, what the user sent, and whether a reply is on its way.
   let composing = false
@@ -754,8 +784,10 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   function sync () {
     const state = store.get()
     if (awaiting && replyTimer) pollReply()
+    recency = trackRecency(recency, state, { openBotId })
+    const options = { signedIn: typeof feed?.isSignedIn === 'function' ? feed.isSignedIn() : null, openBotId, recency }
     const next = prefs.get().showIsland
-      ? withRecording(withScreenIndicator(withArrival(islandView(state, { signedIn: typeof feed?.isSignedIn === 'function' ? feed.isSignedIn() : null }), arrivalFor(state), state), capturing), recording)
+      ? withActiveRow(withRecording(withScreenIndicator(withArrival(islandView(state, options), arrivalFor(state), state), capturing), recording), activeBots(state, options))
       : null
     const pendingChanged = JSON.stringify(next?.pending) !== JSON.stringify(view?.pending) || next?.bot.id !== view?.bot.id || next?.mode !== view?.mode
     view = next
@@ -1018,6 +1050,13 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       sync()
     },
     openComposer,
+    // The widget's open chat (widget-window.js onOpenChange), or null.
+    setOpenBot (id) {
+      const next = validId(id) || null
+      if (next === openBotId) return
+      openBotId = next
+      sync()
+    },
     setAmbient (state) {
       ambient = validAmbient(state)
       if (ambient) send('cma-island:ambient', ambient)
@@ -1061,6 +1100,8 @@ module.exports = {
   MODES,
   previews,
   withArrival,
+  withActiveRow,
+  OPEN_CHIP,
   withRecording,
   HOVER_PREVIEW_MS,
   HOVER_LEAVE_MS,

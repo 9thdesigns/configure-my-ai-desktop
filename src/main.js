@@ -693,6 +693,8 @@ function startWidgetFeedAndTray () {
     chatCss,
     // A bot's answer arrived: the island swaps to "New message" (its hook).
     onResponseArrived: (arrival) => island?.responseArrived(arrival),
+    // The chat open in the widget: its face joins the island's active row.
+    onOpenChange: (botId) => island?.setOpenBot(botId),
     haptics,
   })
   widget.registerIpc(ipcMain)

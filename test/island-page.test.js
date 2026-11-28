@@ -194,3 +194,40 @@ pageTest('haptics: reaching the grabber (once it shows) asks for one tick, leavi
   await page.mouse.move(g.x - 60, g.y - 12)
   assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'haptic')), [['haptic', 'hover', 'grabber'], ['haptic', 'leave', 'grabber']])
 })
+
+pageTest('the active row: the dock\'s other active faces after the lead, each with the dock\'s badge, and +N', async (page) => {
+  await layout(page)
+  await settle(page)
+  const face = (id, name, over = {}) => ({ id, name, avatar_color: '#30a46c', avatar_shape: 'circle', mood: 'idle', waiting: null, needs_count: 0, paused: false, working: false, unread: 0, open: false, ...over })
+  await page.evaluate((view) => window.__cma.view(view), { ...VIEW, stack: { faces: [face('ada', 'Ada', { mood: 'working', working: true }), face('lin', 'Lin', { mood: 'responded', needs_count: 3, unread: 3 })], more: 2 } })
+  const row = await page.evaluate(() => {
+    const faces = [...document.querySelectorAll('.stack .stack-face')]
+    return {
+      ids: faces.map((f) => f.dataset.botId),
+      working: faces.map((f) => f.dataset.working),
+      dots: faces.map((f) => Boolean(f.querySelector('.jelly[data-working]'))),
+      glyph: faces[1].querySelector('.jelly-glyph')?.textContent,
+      more: document.querySelector('.stack-more')?.textContent,
+      stacked: document.getElementById('island').hasAttribute('data-stacked'),
+      label: document.querySelector('[data-role="bar"]').getAttribute('aria-label'),
+      overlap: faces[0].offsetLeft < document.querySelector('[data-role="avatar-wrap"]').offsetLeft + document.querySelector('[data-role="avatar-wrap"]').offsetWidth,
+    }
+  })
+  assert.deepEqual(row.ids, ['ada', 'lin'])
+  assert.deepEqual(row.working, ['true', 'false'])
+  assert.deepEqual(row.dots, [true, false], 'the working dots, as on the dock seat')
+  assert.equal(row.glyph, '3', 'the unread count, as on the dock seat')
+  assert.equal(row.more, '+2')
+  assert.equal(row.stacked, true)
+  assert.equal(row.overlap, false, 'clear of the lead and its badge')
+  assert.match(row.label, /and Ada, Lin and 2 more active$/)
+  await settle(page)
+  const wide = await page.evaluate(() => ({ w: parseFloat(getComputedStyle(document.getElementById('island')).getPropertyValue('--w')), row: document.querySelector('.stack').offsetWidth }))
+  assert.equal(wide.w, 212 + wide.row + 2, 'the compact pill widens by the row, so the name keeps its room')
+  // Nobody else: the row goes.
+  await page.evaluate((view) => window.__cma.view(view), { ...VIEW, stack: { faces: [], more: 0 } })
+  assert.equal(await page.evaluate(() => document.querySelector('.stack').hidden), true)
+  assert.equal(await page.evaluate(() => document.getElementById('island').hasAttribute('data-stacked')), false)
+  await settle(page)
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('island')).getPropertyValue('--w').trim()), '212px')
+})

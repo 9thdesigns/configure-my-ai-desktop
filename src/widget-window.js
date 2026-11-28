@@ -366,7 +366,7 @@ const DRAG_TICK_MS = 16
 const TRIM_DELAY_MS = 700
 const CLOSE_MS = 320
 
-function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, haptics = null, onResponseArrived = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval } }) {
+function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval } }) {
   const { BrowserWindow, screen, session } = electron
 
   let ambient = null // ambient.js: the screen locked / asleep, reduced transparency
@@ -477,7 +477,17 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
 
   const cardPart = (layout) => (layout.cardHeight ? { cardTop: layout.cardTop, cardHeight: layout.cardHeight, seatY: layout.seatY } : {})
 
+  // The bot whose chat (or recents card) is open in the widget, for the
+  // island's active row (island-active.js): told on every layout the page
+  // gets, only when it changes.
+  let shownOpen = null
+  function noteOpen (id) {
+    if (id === shownOpen) return
+    shownOpen = id
+    try { onOpenChange(id) } catch {}
+  }
   function layoutMessage (layout, extra = {}) {
+    noteOpen(layout.expanded && !extra.closing && mode !== 'picker' ? openBotId : null)
     return { expanded: layout.expanded, dockTop: layout.dockTop, popoverTop: layout.popoverTop, popoverHeight: layout.popoverHeight, botId: openBotId, mode, side: layout.side, draggable, ...cardPart(layout), ...extra }
   }
 
