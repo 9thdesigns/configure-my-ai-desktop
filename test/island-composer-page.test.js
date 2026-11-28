@@ -232,3 +232,10 @@ pageTest('closed and opened again before the content has gone: it comes back, vi
   assert.deepEqual(await rowOpacity(page), [1, 1, 1])
   assert.equal(Math.round((await box(page, '#island')).width), 440)
 })
+
+pageTest('the card (a question, a preview) opens 420 wide, OpenBot\'s expanded width; the composer 440', async (page) => {
+  const question = { ...VIEW, idle: false, mode: 'question', chip: { kind: 'question', label: 'Questions' }, badge: 1, pending: { id: 'm1', kind: 'question', prompt: 'Which region?', options: [{ id: 'us', label: 'US East' }], allow_other: false, multi: false, actionable: true } }
+  await page.evaluate(({ view, layout }) => { window.__cma.view(view); window.__cma.layout(layout) }, { view: question, layout: { ...CLOSED, expanded: true, focused: true } })
+  await page.clock.runFor(1500)
+  assert.equal(Math.round((await box(page, '#island')).width), 420)
+})

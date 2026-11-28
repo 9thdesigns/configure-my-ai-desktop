@@ -373,7 +373,7 @@
     hover: { response: 0.42, dampingFraction: 0.7 }, // the hover growth, the magnet, the grabber widening
     fade: { response: 0.24, dampingFraction: 1 }, // the grabber fading in (most of the way in ~120ms)
   }
-  const OPEN_WIDTH = 360
+  const OPEN_WIDTH = 420 // the card (a preview, a question, an approval): OpenBot's expanded width
   const HOVER_GROW = 8 // taller, away from the edge (room for the grabber)
   const HOVER_WIDEN = 32 // and wider
   const GRABBER = { width: 28, dragging: 36 }
@@ -577,7 +577,7 @@
   }
 
   // --- Opening and closing -------------------------------------------------
-  // Open: the shell springs out (open .42/1) to the card (360) or the
+  // Open: the shell springs out (open .42/1) to the card (420) or the
   // composer (440) — width, height, corners 16→24, shoulders 6→18 — and
   // 90ms later its rows come in one after another (0/40/80ms, .34/.88),
   // blur clearing. Closing (Esc, a click away): the rows go first (280ms),
