@@ -5,7 +5,9 @@
 // lines, and a composer — and Enter sends to the Manager over the widget's
 // own chat route (POST /desktop/widget/bots/manager/messages, the same
 // session-cookie wrapper the dock's quick chat uses; widget-chat.js). The
-// reply appears in place when it lands; "Open in app" carries on there.
+// reply streams in place as the server writes it (reply-stream.js: SSE on
+// GET …/manager/stream, polling only as the fallback); "Open in app" carries
+// on there.
 //
 // Pure, so it is unit-tested without Electron (test/island-composer.test.js):
 // the shortcut choices, the lines shown, and how a reply is recognised.
@@ -86,19 +88,29 @@ function sentIn (conversation, body) {
   return { id: null, body: text }
 }
 
+// The reply as it streams in (reply-stream.js): { id, body, streaming }. While
+// there is one it IS the reply — the same id the whole way, so the page keeps
+// one line and grows it, and the refetched conversation (whose id for the same
+// reply may differ) never swaps it for a second reveal.
+function liveReply (live) {
+  if (!live || typeof live.body !== 'string' || !live.body) return null
+  return { id: String(live.id || 'live'), body: clip(live.body, 4000), streaming: live.streaming === true }
+}
+
 // What the renderer is sent about the composer.
 //   lines    — the Manager's last lines (before anything was sent)
 //   sent     — what the user sent, while it is in flight or answered
 //   awaiting — a reply is on its way
-//   reply    — the Manager's reply, once it lands
+//   reply    — the Manager's reply, once it lands ({ id, body, streaming }:
+//              streaming while it is still being written)
 //   error    — 'send' (it didn't go) | 'timeout' (no reply yet; open the app)
-function composerView ({ manager, conversation, sent = null, awaiting = false, error = null }) {
+function composerView ({ manager, conversation, sent = null, awaiting = false, error = null, live = null }) {
   return {
     manager: manager || { id: MANAGER_ID, name: 'Manager', avatar_url: null, avatar_color: null, avatar_shape: 'rounded' },
     lines: managerLines(conversation),
     sent: sent ? { body: clip(oneLine(sent.body), 1000) } : null,
     awaiting: Boolean(awaiting),
-    reply: sent ? replyTo(sent, conversation) : null,
+    reply: sent ? liveReply(live) || replyTo(sent, conversation) : null,
     error: ['send', 'timeout'].includes(error) ? error : null,
   }
 }

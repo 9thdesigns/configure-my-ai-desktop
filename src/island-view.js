@@ -780,6 +780,7 @@
   let replyEl = null
   let replyId = null
   let revealFrame = 0
+  let replyStreamed = false
 
   const line = (className, text) => el('p', className, text)
 
@@ -790,7 +791,7 @@
     return node
   }
 
-  // The reply comes in as if typed (there is no token stream to follow):
+  // A reply that arrives whole (the poll fallback) comes in as if typed:
   // at least 90 characters a second, never more than ~1.5s in all. Reduced
   // motion: all at once.
   function reveal (node, text) {
@@ -833,8 +834,16 @@
         if (cv.reply.id !== replyId || !replyEl) {
           replyId = cv.reply.id
           replyEl = line('compose-line is-reply', '')
-          reveal(replyEl, cv.reply.body)
+          // Streaming in (the server's beats as they are written): what has
+          // arrived is just there. A reply that arrives whole is revealed.
+          replyStreamed = cv.reply.streaming === true
+          if (replyStreamed) { cancelAnimationFrame(revealFrame); replyEl.textContent = cv.reply.body } else reveal(replyEl, cv.reply.body)
+        } else if (replyStreamed) {
+          // The same reply, grown (or settled): set in place, never revealed
+          // a second time, so nothing flickers or re-types.
+          if (replyEl.textContent !== cv.reply.body) { replyEl.textContent = cv.reply.body; reportHeight() }
         }
+        replyEl.toggleAttribute('data-streaming', cv.reply.streaming === true)
         nodes.push(replyEl)
       } else if (cv.awaiting) {
         nodes.push(typingDots())

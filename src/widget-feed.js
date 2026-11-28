@@ -101,7 +101,7 @@ function createWidgetStore ({ now = Date.now } = {}) {
 
 // request({ method, path, body, csrfToken }) → Promise<{ status, json }>;
 // status 0 means it never got an answer.
-function createWidgetFeed ({ store, request, onStream = () => {}, setIntervalFn = setInterval, clearIntervalFn = clearInterval }) {
+function createWidgetFeed ({ store, request, stream = null, onStream = () => {}, setIntervalFn = setInterval, clearIntervalFn = clearInterval }) {
   let csrfToken = null
   let timer = null
   let signedIn = null
@@ -251,6 +251,10 @@ function createWidgetFeed ({ store, request, onStream = () => {}, setIntervalFn 
       if (!path) return null
       return threadsResult(await request({ method: 'GET', path }))
     },
+    // The reply as it is written (reply-stream.js): stream({ path, onStatus,
+    // onChunk, onEnd }) → { close() }, or null where there is no streaming
+    // transport (the caller polls instead).
+    openStream: (input) => (stream ? stream(input) : null),
     sendMessage: (input, options) => conversationWrite(composeFrom(input, options)),
     answer: (input, options) => conversationWrite(answerFrom(input, store.get(), options)),
     decide: (input, options) => conversationWrite(decisionFrom(input, store.get(), options)),
@@ -334,7 +338,49 @@ function electronRequest ({ method, path, body, csrfToken, timeoutMs = REQUEST_T
   })
 }
 
+// The streaming transport (reply-stream.js): GET path as Server-Sent Events on
+// the default session, the same rules as electronRequest (our origin only, no
+// redirects followed) but no total timeout — it ends when the server hangs up
+// or close() is called. onStatus(httpStatus) first (0: never connected), then
+// onChunk(string)s, then onEnd().
+function electronStream ({ path, onStatus, onChunk, onEnd }) {
+  const { net, session } = require('electron')
+  const url = `${APP_URL}${path}`
+  let req = null
+  let ended = false
+  const end = () => { if (!ended) { ended = true; onEnd() } }
+  if (!isAppUrl(url)) {
+    queueMicrotask(() => { onStatus(0); end() })
+    return { close () {} }
+  }
+  try {
+    req = net.request({ method: 'GET', url, session: session.defaultSession, useSessionCookies: true, redirect: 'manual' })
+  } catch {
+    queueMicrotask(() => { onStatus(0); end() })
+    return { close () {} }
+  }
+  req.setHeader('Accept', 'text/event-stream')
+  req.setHeader('Cache-Control', 'no-cache')
+  req.setHeader('X-Requested-With', 'XMLHttpRequest')
+  req.setHeader('X-CMA-Desktop', '1')
+  req.on('redirect', () => { try { req.abort() } catch {} onStatus(0); end() })
+  req.on('error', () => { onStatus(0); end() })
+  req.on('abort', end)
+  req.on('response', (res) => {
+    onStatus(res.statusCode)
+    if (res.statusCode !== 200) { try { req.abort() } catch {} end(); return }
+    res.setEncoding?.('utf8')
+    res.on('data', (chunk) => onChunk(typeof chunk === 'string' ? chunk : chunk.toString('utf8')))
+    res.on('end', end)
+    res.on('error', end)
+    res.on('aborted', end)
+  })
+  req.end()
+  return { close () { ended = true; try { req.abort() } catch {} } }
+}
+
 module.exports = {
+  electronStream,
   WIDGET_JSON_PATH,
   WIDGET_PATH,
   POLL_MS,

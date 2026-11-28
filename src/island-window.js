@@ -31,6 +31,7 @@ const edges = require('./island-placement')
 const { displayAt } = require('./edge-drag')
 const { validAmbient } = require('./ambient')
 const composer = require('./island-composer')
+const { createReplyStream } = require('./reply-stream')
 const actions = require('./island-actions')
 const { attachmentPayload, serverRefusal } = require('./screen-share')
 const { activeBots, trackRecency, MAX_STACK } = require('./island-active')
@@ -303,6 +304,44 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   let composeError = null
   let replyTimer = null
   let replyDeadline = 0
+  // The reply as it streams in (reply-stream.js): { id, body, streaming }.
+  let liveReply = null
+  const replyStream = createReplyStream({
+    // No streaming transport (or the feed is gone): behave as a stream that
+    // never opened, so the poll below takes over.
+    open: (input) => {
+      const handle = feed?.openStream?.(input)
+      if (handle) return handle
+      queueMicrotask(() => { input.onStatus(0); input.onEnd() })
+      return { close () {} }
+    },
+    onUpdate: (reply) => {
+      if (!awaiting) return
+      liveReply = { ...reply, streaming: true }
+      pushComposer()
+    },
+    onDone: (reply) => {
+      if (!awaiting) return
+      awaiting = false
+      stopReplyPoll()
+      if (reply.body) liveReply = { id: reply.id, body: reply.body, streaming: false }
+      else liveReply = null
+      if (!reply.body) composeError = 'timeout'
+      if (!composing) {
+        arrival = { botId: composer.MANAGER_ID, mood: store.get()?.manager?.mood }
+        sync()
+      }
+      pushComposer()
+      // The conversation as the server has it now (the lines above the next send).
+      loadManager()
+    },
+    onFallback: () => {
+      // Poll for it, as before; what streamed so far gives way to the whole reply.
+      liveReply = null
+      if (awaiting) startReplyPoll({ keepDeadline: true })
+      pushComposer()
+    },
+  })
   // Closing: the open height the window keeps until the page has closed.
   let holdHeight = 0
   let trimTimer = null
@@ -490,7 +529,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
 
   function pushComposer () {
     send('cma-island:composer', {
-      ...composer.composerView({ manager: managerView(), conversation: managerConversation, sent, awaiting, error: composeError }),
+      ...composer.composerView({ manager: managerView(), conversation: managerConversation, sent, awaiting, error: composeError, live: liveReply }),
       attachments: actions.attachmentsView({ screenshot: attachedShot, file: attachedFile, saved: savedRecording, notice, localTools: localTools() }),
       screenshots: screenshotsAvailable(),
       revealLabel: platform === 'darwin' ? 'Show in Finder' : platform === 'win32' ? 'Show in Explorer' : 'Show in Folder',
@@ -522,6 +561,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     // A fresh start unless a reply is still on its way.
     if (!awaiting) {
       sent = null
+      liveReply = null
       composeError = null
     }
     // A notice is for the moment it was given.
@@ -544,9 +584,9 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     replyTimer = null
   }
 
-  function startReplyPoll () {
+  function startReplyPoll ({ keepDeadline = false } = {}) {
     stopReplyPoll()
-    replyDeadline = Date.now() + composer.REPLY_TIMEOUT_MS
+    if (!keepDeadline) replyDeadline = Date.now() + composer.REPLY_TIMEOUT_MS
     replyTimer = setInterval(pollReply, composer.REPLY_POLL_MS)
     replyTimer.unref?.()
   }
@@ -618,9 +658,15 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     attachedFile = null
     managerConversation = conversation
     sent = composer.sentIn(conversation, body || 'Shared my screen')
+    liveReply = null
     awaiting = !composer.replyTo(sent, conversation)
     pushComposer()
-    if (awaiting) startReplyPoll()
+    if (awaiting) {
+      // Follow the reply as it is written; the poll is only the fallback
+      // (an older server, over the stream ceiling, a dead connection).
+      replyDeadline = Date.now() + composer.REPLY_TIMEOUT_MS
+      if (!replyStream.start({ botId: composer.MANAGER_ID, conversationId: conversation.conversation_id })) startReplyPoll({ keepDeadline: true })
+    }
     return true
   }
 
@@ -1070,6 +1116,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       clearTimeout(previewTimer)
       clearTimeout(trimTimer)
       stopReplyPoll()
+      replyStream.stop()
       if (registeredShortcut && globalShortcut) {
         try { globalShortcut.unregister(registeredShortcut) } catch {}
         registeredShortcut = null
