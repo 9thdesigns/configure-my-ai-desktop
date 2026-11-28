@@ -51,12 +51,17 @@ function fakeElectron ({ displays = [display(1)] } = {}) {
     getCursorScreenPoint: () => ({ x: -1, y: -1 }),
     getDisplayNearestPoint: (p) => all.find((d) => p.x >= d.bounds.x && p.x < d.bounds.x + d.bounds.width) || all[0],
   })
+  let cursor = { x: -1, y: -1 }
+  screen.getCursorScreenPoint = () => cursor
+  const globalShortcut = { registered: new Map(), register (acc, fn) { this.registered.set(acc, fn); return true }, unregister (acc) { this.registered.delete(acc) } }
   const session = { fromPartition: () => ({ setPermissionRequestHandler () {}, setPermissionCheckHandler () {} }) }
   return {
     BrowserWindow,
     screen,
     session,
+    globalShortcut,
     windows,
+    setCursor (point) { cursor = point },
     live: () => windows.filter((w) => !w.destroyed),
     // Plug or unplug a display, as the OS tells us.
     setDisplays (next, event = 'display-metrics-changed') { all = next; screen.emit(event, {}, next.at(-1)) },

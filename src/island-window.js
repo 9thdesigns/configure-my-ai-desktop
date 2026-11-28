@@ -28,7 +28,8 @@ const { pendingFromState } = require('./widget-chat')
 const { widgetWindowOptions, validRects, cursorOverRects } = require('./widget-window')
 const placement = require('./widget-placement')
 const edges = require('./island-placement')
-const { displayAt } = require('./edge-drag')
+const edgeDrag = require('./edge-drag')
+const { displayAt } = edgeDrag
 const { validAmbient } = require('./ambient')
 const composer = require('./island-composer')
 const { createReplyStream } = require('./reply-stream')
@@ -280,14 +281,14 @@ const sameBounds = (a, b) => Boolean(a && b) && a.x === b.x && a.y === b.y && a.
 function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
   const { BrowserWindow, screen, session, globalShortcut } = electron
 
-  let win = null
-  let expanded = false
-  let focused = false
-  let height = COMPACT_HEIGHT
+  // --- Shared across every display's island ---------------------------------------
+  // The island is on every display (one window each, below). They show the
+  // same thing — the view, the active row, the Manager composer's
+  // conversation — and only one is open at a time. What belongs to a window
+  // (its place, its open card, a drag, its click-through) is its surface.
   let view = null
-  let collapseTimer = null
-  let previewTimer = null
   let settleTimer = null
+
   // A reply that just arrived ({ botId, mood }: the bot's mood then), shown
   // as "New message" until the user opens it or the bot moves on.
   let arrival = null
@@ -297,13 +298,17 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   let recency = {}
   // The Manager composer (island-composer.js): open, the Manager's
   // conversation, what the user sent, and whether a reply is on its way.
-  let composing = false
+
+  // The Manager composer (island-composer.js): the Manager's conversation,
+  // what the user sent, and whether a reply is on its way. Which island it is
+  // open on is that surface's `composing`.
   let managerConversation = null
   let sent = null
   let awaiting = false
   let composeError = null
   let replyTimer = null
   let replyDeadline = 0
+
   // The reply as it streams in (reply-stream.js): { id, body, streaming }.
   let liveReply = null
   const replyStream = createReplyStream({
@@ -327,7 +332,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       if (reply.body) liveReply = { id: reply.id, body: reply.body, streaming: false }
       else liveReply = null
       if (!reply.body) composeError = 'timeout'
-      if (!composing) {
+      if (!composingSurface()) {
         arrival = { botId: composer.MANAGER_ID, mood: store.get()?.manager?.mood }
         sync()
       }
@@ -342,9 +347,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       pushComposer()
     },
   })
-  // Closing: the open height the window keeps until the page has closed.
-  let holdHeight = 0
-  let trimTimer = null
+
   // The global shortcut registered now, and whether the OS refused it.
   let registeredShortcut = null
   let shortcutTaken = false
@@ -359,19 +362,11 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   let holdOpen = 0
   let recording = null
   let ambient = null // ambient.js: the screen locked / asleep, reduced transparency
-  let pointerTimer = null
-  // Where it is right now (islandPlace), and a drag in progress: where the
-  // pill's centre and the pointer were at the start, and the place it is
-  // proposing (saved on the drop).
-  let current = null
-  let drag = null
-  let missedMoves = 0
+
   // Wayland: the compositor places windows (see the README's Hyprland rules).
-  let draggable = !placement.likelyWayland(platform, env)
+  const canDrag = !placement.likelyWayland(platform, env)
   let capturing = false
-  // Click-through outside the pill and its card (the page reports them).
-  let rects = []
-  let ignoring = null
+
   // A notch to draw on a display that has none: development and the Linux
   // recordings only (CMA_SIMULATE_NOTCH=185x32, unpackaged builds).
   const simulateNotch = devOverrides ? edges.parseNotch(env.CMA_SIMULATE_NOTCH) : null
@@ -380,105 +375,430 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   islandSession.setPermissionRequestHandler((_c, _p, callback) => callback(false))
   islandSession.setPermissionCheckHandler(() => false)
 
-  const alive = () => Boolean(win && !win.isDestroyed())
-  const send = (channel, payload) => { if (alive()) win.webContents.send(channel, payload) }
-
   function fallbackDisplay (displays) {
     const main = getMainWindow()
     const mainBounds = main && !main.isDestroyed() && !main.isMinimized?.() ? main.getBounds() : null
     return islandDisplay({ displays, primary: screen.getPrimaryDisplay(), mainBounds })
   }
 
-  function resolve () {
-    const displays = screen.getAllDisplays()
-    return islandPlace({
-      saved: drag ? drag.place : prefs.get().islandEdge,
-      displays,
-      fallback: fallbackDisplay(displays),
-      height: expanded ? height : holdHeight,
-      platform,
-      simulateNotch,
-    })
-  }
+  // The display the main window is on (else the primary): its island stands
+  // in for a saved place whose display is gone.
+  const isPrimary = (display) => fallbackDisplay(screen.getAllDisplays())?.id === display.id
 
-  // Size and move the window for where the island is (once — the pill's own
-  // motion happens inside it) and tell the page where the pill sits.
-  function place () {
-    if (!alive()) return
-    const next = resolve()
-    if (!next) return
-    current = next
-    if (!sameBounds(win.getBounds(), next.window)) win.setBounds(next.window)
-    send('cma-island:layout', {
-      expanded,
-      focused,
-      composing,
-      draggable,
-      dragging: Boolean(drag),
-      snapped: Boolean(drag && drag.snapped),
-      pill: { ...next.pill, screenX: next.window.x + next.pill.centre },
-    })
+  // Every display's island, by display id, while the island is shown.
+  const surfaces = new Map()
+  // The island the composer was last opened on.
+  let activeKey = null
+  const aliveSurfaces = () => [...surfaces.values()].filter((s) => s.alive())
+  const composingSurface = () => aliveSurfaces().find((s) => s.isComposing()) || null
+  const primarySurface = () => {
+    const d = fallbackDisplay(screen.getAllDisplays())
+    return (d && surfaces.get(d.id)?.alive() ? surfaces.get(d.id) : null) || aliveSurfaces()[0] || null
   }
-
-  // --- Dragging: the pill slides along the edge under the pointer, flips to
-  // the other edge past the display's middle, and is caught by the centre
-  // magnet; the drop is saved.
-  function dragStart (point) {
-    if (!draggable || !alive()) return
-    clearTimeout(collapseTimer)
-    clearTimeout(previewTimer)
-    if (expanded || focused) collapse()
-    if (!current) place()
-    if (!current) return
-    drag = { startCentre: edges.screenCentre(current), startPoint: point, place: null, snapped: false }
-    missedMoves = 0
-    setIgnore(false)
+  const activeSurface = () => composingSurface() || (activeKey !== null && surfaces.get(activeKey)?.alive() ? surfaces.get(activeKey) : null) || primarySurface()
+  const surfaceUnderCursor = () => {
+    const d = displayAt(screen.getAllDisplays(), screen.getCursorScreenPoint())
+    return (d && surfaces.get(d.id)?.alive() ? surfaces.get(d.id) : null) || primarySurface()
   }
+  const surfaceOf = (event) => aliveSurfaces().find((s) => s.owns(event)) || null
+  const everySurface = (fn) => { for (const s of [...surfaces.values()]) fn(s) }
 
-  function dragMove (point) {
-    if (!drag || !alive()) return
-    const d = displayAt(screen.getAllDisplays(), { x: point.screenX, y: point.screenY })
-    if (!d) return
-    const at = edges.dragPlace({ display: d, startCentre: drag.startCentre, startPoint: drag.startPoint, point })
-    const before = drag.place
-    drag.place = { displayId: d.id, displayBounds: d.bounds, edge: at.edge, offsetX: at.offsetX }
-    // Haptics: the magnet catching it; carried over to the other edge.
-    if (at.snapped && !drag.snapped) haptics?.play('snap')
-    else if (before && before.edge !== at.edge) haptics?.play('flip')
-    drag.snapped = at.snapped
-    place()
-    // A platform that ignores client positioning: stop trying, put it back.
-    if (placement.landed(current.window, win.getBounds())) missedMoves = 0
-    else if (++missedMoves >= MAX_MISSED_MOVES) {
-      draggable = false
+  // One display's island: its window, its place on that display (saved per
+  // display), its open card or composer, its drag and its click-through.
+  function createSurface (displayId) {
+    let win = null
+    let expanded = false
+    let focused = false
+    let composing = false
+    let height = COMPACT_HEIGHT
+    let collapseTimer = null
+    let previewTimer = null
+    let holdHeight = 0
+    let trimTimer = null
+    let pointerTimer = null
+    // Where it is right now (islandPlace), and a drag in progress: where the
+    // pill's centre and the pointer were at the start, and the place it is
+    // proposing (saved on the drop).
+    let current = null
+    let drag = null
+    let missedMoves = 0
+    let draggable = canDrag
+    // Click-through outside the pill and its card (the page reports them).
+    let rects = []
+    let ignoring = null
+    // The web app's chat tokens and the CFA avatar stylesheet, once per URL
+    // per window.
+    let sentChatCssUrl = null
+    let sentCssUrl = null
+
+    const alive = () => Boolean(win && !win.isDestroyed())
+    const send = (channel, payload) => { if (alive()) win.webContents.send(channel, payload) }
+    const display = () => screen.getAllDisplays().find((d) => d.id === displayId) || null
+
+    // This display's saved place; else top centre. (A place saved before
+    // there was one per display: on its display, or — where that display is
+    // gone — on the main window's, as it always was.)
+    function savedPlace (d) {
+      const p = prefs.get()
+      const own = edges.placeFor(p.islandPlaces, d)
+      if (own) return own
+      // Places saved before there was one per display (islandEdge alone):
+      // used until the first drag on any display makes the per-display ones.
+      if (!p.islandEdge || p.islandPlaces.length > 0) return null
+      if (edgeDrag.findDisplay([d], p.islandEdge)) return p.islandEdge
+      return isPrimary(d) && !screen.getAllDisplays().some((x) => edgeDrag.findDisplay([x], p.islandEdge)) ? p.islandEdge : null
+    }
+
+    function resolve () {
+      const d = display()
+      if (!d) return null
+      return islandPlace({
+        saved: drag ? drag.place : savedPlace(d),
+        displays: [d],
+        fallback: d,
+        height: expanded ? height : holdHeight,
+        platform,
+        simulateNotch,
+      })
+    }
+
+    // Size and move the window for where the island is (once — the pill's own
+    // motion happens inside it) and tell the page where the pill sits.
+    function place () {
+      if (!alive()) return
+      const next = resolve()
+      if (!next) return
+      current = next
+      if (!sameBounds(win.getBounds(), next.window)) win.setBounds(next.window)
+      send('cma-island:layout', {
+        expanded,
+        focused,
+        composing,
+        draggable,
+        dragging: Boolean(drag),
+        snapped: Boolean(drag && drag.snapped),
+        pill: { ...next.pill, screenX: next.window.x + next.pill.centre },
+      })
+    }
+
+    // --- Dragging: the pill slides along the edge under the pointer, flips to
+    // the other edge past the display's middle, and is caught by the centre
+    // magnet; the drop is saved.
+    function dragStart (point) {
+      if (!draggable || !alive()) return
+      clearTimeout(collapseTimer)
+      clearTimeout(previewTimer)
+      if (expanded || focused) collapse()
+      if (!current) place()
+      if (!current) return
+      drag = { startCentre: edges.screenCentre(current), startPoint: point, place: null, snapped: false }
+      missedMoves = 0
+      setIgnore(false)
+    }
+
+    function dragMove (point) {
+      if (!drag || !alive()) return
+      // Its own display's island: the pointer may wander onto another screen,
+      // but the pill only slides along this one (that screen has its own).
+      const d = display()
+      if (!d) return
+      const at = edges.dragPlace({ display: d, startCentre: drag.startCentre, startPoint: drag.startPoint, point })
+      const before = drag.place
+      drag.place = { displayId: d.id, displayBounds: d.bounds, edge: at.edge, offsetX: at.offsetX }
+      // Haptics: the magnet catching it; carried over to the other edge.
+      if (at.snapped && !drag.snapped) haptics?.play('snap')
+      else if (before && before.edge !== at.edge) haptics?.play('flip')
+      drag.snapped = at.snapped
+      place()
+      // A platform that ignores client positioning: stop trying, put it back.
+      if (placement.landed(current.window, win.getBounds())) missedMoves = 0
+      else if (++missedMoves >= MAX_MISSED_MOVES) {
+        draggable = false
+        drag = null
+        place()
+      }
+    }
+
+    function dragEnd (point) {
+      if (!drag || !alive()) return
+      dragMove(point)
+      if (!drag) return
+      const at = drag.place
+      const snapped = drag.snapped
       drag = null
+      if (at) prefs.set({ islandEdge: at, islandPlaces: edges.rememberPlace(prefs.get().islandPlaces, at) })
+      // Let go on the centre snap point: the firmer tick.
+      if (snapped) haptics?.play('drop')
       place()
     }
-  }
 
-  function dragEnd (point) {
-    if (!drag || !alive()) return
-    dragMove(point)
-    if (!drag) return
-    const at = drag.place
-    const snapped = drag.snapped
-    drag = null
-    if (at) prefs.set({ islandEdge: at })
-    // Let go on the centre snap point: the firmer tick.
-    if (snapped) haptics?.play('drop')
-    place()
-  }
+    function setIgnore (ignore) {
+      if (!alive() || ignoring === ignore) return
+      ignoring = ignore
+      win.setIgnoreMouseEvents(ignore, { forward: true })
+    }
 
-  function setIgnore (ignore) {
-    if (!alive() || ignoring === ignore) return
-    ignoring = ignore
-    win.setIgnoreMouseEvents(ignore, { forward: true })
-  }
+    function pollPointer () {
+      if (!alive() || !win.isVisible()) return
+      if (drag || focused) return setIgnore(false)
+      setIgnore(!cursorOverRects(screen.getCursorScreenPoint(), win.getBounds(), rects))
+    }
 
-  function pollPointer () {
-    if (!alive() || !win.isVisible()) return
-    if (drag || focused) return setIgnore(false)
-    setIgnore(!cursorOverRects(screen.getCursorScreenPoint(), win.getBounds(), rects))
+    // The arrival while it still holds: the bot is still there and has not
+
+    function collapse () {
+      clearTimeout(collapseTimer)
+      clearTimeout(previewTimer)
+      if (!alive()) return
+      if (!expanded && !focused) return
+      const wasOpen = expanded
+      expanded = false
+      composing = false
+      // Give the keyboard back. On macOS the island is a non-activating
+      // panel, so resigning key leaves the app the user was in frontmost.
+      // Elsewhere blur() lowers the window (X11 Deactivate), which would push
+      // the always-on-top island under other windows: not focusable is enough
+      // there, and the next click elsewhere takes the keyboard.
+      if (focused) {
+        focused = false
+        if (platform === 'darwin' && typeof win.blur === 'function') win.blur()
+      }
+      win.setFocusable(false)
+      // Keep the open size until the page has closed the shell, then trim.
+      clearTimeout(trimTimer)
+      if (wasOpen) {
+        holdHeight = height
+        trimTimer = setTimeout(() => {
+          holdHeight = 0
+          place()
+        }, CLOSE_TRIM_MS)
+      }
+      place()
+    }
+
+    // The window's half of opening the composer: open, focused, in front.
+    function beginComposing () {
+      clearTimeout(previewTimer)
+      clearTimeout(collapseTimer)
+      clearTimeout(trimTimer)
+      holdHeight = 0
+      if (!composing) haptics?.play('expand')
+      composing = true
+      expanded = true
+      if (!win.isVisible()) win.showInactive()
+      if (!focused) {
+        focused = true
+        win.setFocusable(true)
+        win.focus()
+      }
+    }
+
+    // A dialog or overlay we opened gave the focus back.
+    function refocus () {
+      if (alive() && composing) {
+        win.setFocusable(true)
+        win.focus()
+      }
+    }
+
+    function expand ({ focus }) {
+      clearTimeout(collapseTimer)
+      if (!alive() || !view || view.idle) return
+      expanded = true
+      if (focus && !focused) {
+        focused = true
+        win.setFocusable(true)
+        win.focus()
+      }
+      place()
+    }
+
+    function create () {
+      win = new BrowserWindow(islandWindowOptions({ platform, preload: path.join(__dirname, 'island-preload.js') }))
+      win.setAlwaysOnTop(true, 'status')
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+      if (platform === 'darwin') win.excludedFromShownWindowsMenu = true
+      win.webContents.on('will-navigate', (event) => event.preventDefault())
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      win.on('blur', () => { if (!holdOpen) collapse() })
+      win.on('closed', () => {
+        win = null
+        drag = null
+        current = null
+        sentCssUrl = null
+        sentChatCssUrl = null
+        composing = false
+        expanded = false
+        focused = false
+        rects = []
+        ignoring = null
+        clearInterval(pointerTimer)
+        pointerTimer = null
+      })
+      win.once('ready-to-show', () => {
+        if (!alive()) return
+        place()
+        if (view) win.showInactive()
+      })
+      win.loadFile(HTML_PATH)
+      pointerTimer = setInterval(pollPointer, POINTER_POLL_MS)
+      pointerTimer.unref?.()
+    }
+
+    // Shown whenever the pref is on: the bot that needs the user, or the idle
+    // pill. (It used to show only while a bot had something to say, and only
+
+    // What the controller's view is now, on this window.
+    function applyView (pendingChanged) {
+      if (!view) {
+        if (alive()) {
+          collapse()
+          win.hide()
+        }
+        return
+      }
+      if (!alive()) return create()
+      if ((pendingChanged || view.idle) && expanded && !focused) collapse()
+      send('cma-island:view', view)
+      pushAvatarCss()
+      pushChatCss()
+      if (!win.isVisible()) {
+        place()
+        win.showInactive()
+      }
+    }
+
+    // The web app's chat tokens (chat-tokens.js), once per URL per window: the
+    // composer wears the web composer's look. Without them, island.css's
+    // bundled values.
+    function pushChatCss () {
+      const url = store.get()?.chat_css_url
+      if (!chatCss || !url || url === sentChatCssUrl) return
+      chatCss.get(url).then((css) => {
+        if (!css || !alive() || store.get()?.chat_css_url !== url) return
+        sentChatCssUrl = url
+        send('cma-island:chat-css', { url, css })
+      }).catch(() => {})
+    }
+
+    // The CFA avatar stylesheet, once per URL per window (avatar-css.js).
+    function pushAvatarCss () {
+      const url = store.get()?.avatar_css_url
+      if (!avatarCss || !url || url === sentCssUrl) return
+      avatarCss.get(url).then((css) => {
+        if (!css || !alive() || store.get()?.avatar_css_url !== url) return
+        sentCssUrl = url
+        send('cma-island:avatar-css', { url, css })
+      }).catch(() => {})
+    }
+
+    // A display added, removed, rescaled, rotated, or its menu bar / taskbar
+    // moved: place now (re-homed to the same edge if its display went, kept
+    // inside the work area if it shrank), and again once the OS has finished
+
+
+    // The page said it is ready (it also does after a reload): everything again.
+    function ready () {
+      sentCssUrl = null
+      sentChatCssUrl = null
+      if (view) send('cma-island:view', view)
+      pushAvatarCss()
+      pushChatCss()
+      if (composing) send('cma-island:composer', composerPayload())
+      if (ambient) send('cma-island:ambient', ambient)
+      place()
+    }
+
+    function setHeight (value) {
+      const next = Math.round(Number(value))
+      if (!Number.isFinite(next)) return
+      height = Math.min(Math.max(next, COMPACT_HEIGHT), MAX_HEIGHT)
+      if (expanded) place()
+    }
+
+    // The pill (and its card, while open): where the window takes the mouse.
+    function setRects (input) {
+      if (alive()) rects = validRects(input, win.getBounds())
+    }
+
+    // Hover: a message or a question previews (the card, without taking
+    // focus) after HOVER_PREVIEW_MS; leaving closes it HOVER_LEAVE_MS later,
+    // unless the user clicked into it. Other states just lift (the page).
+    function hover (inside) {
+      if (drag) return
+      clearTimeout(previewTimer)
+      if (inside === true) haptics?.play('hover', 'island')
+      else haptics?.leave('island')
+      if (inside === true) {
+        clearTimeout(collapseTimer)
+        if (!expanded && previews(view)) previewTimer = setTimeout(() => { if (previews(view)) expand({ focus: false }) }, HOVER_PREVIEW_MS)
+        return
+      }
+      if (focused) return
+      clearTimeout(collapseTimer)
+      collapseTimer = setTimeout(collapse, HOVER_LEAVE_MS)
+    }
+
+    function dragPhase (d) {
+      if (d.phase === 'start') dragStart(d)
+      else if (d.phase === 'move') dragMove(d)
+      else dragEnd(d)
+    }
+
+    // Alt + arrows on the focused bar: along the edge, or to the other one.
+    function keyboardMove (input) {
+      if (drag || !draggable || !current) return
+      const from = { displayId: current.display.id, displayBounds: current.display.bounds, edge: current.edge, offsetX: current.offsetX }
+      const next = edges.keyboardMove(from, input)
+      if (!next) return
+      prefs.set({ islandEdge: next, islandPlaces: edges.rememberPlace(prefs.get().islandPlaces, next) })
+      place()
+    }
+
+    // The card, focused: a click into it, or the composer's "Answer".
+    function activate () {
+      composing = false
+      expand({ focus: true })
+    }
+
+    function owns (event) {
+      if (!alive() || event.sender !== win.webContents) return false
+      const url = (event.senderFrame && event.senderFrame.url) || event.sender.getURL()
+      return url === HTML_URL
+    }
+
+    function destroy () {
+      clearTimeout(collapseTimer)
+      clearTimeout(previewTimer)
+      clearTimeout(trimTimer)
+      clearInterval(pointerTimer)
+      if (alive()) win.destroy()
+    }
+
+    return {
+      id: displayId,
+      alive,
+      owns,
+      create,
+      applyView,
+      place,
+      collapse,
+      beginComposing,
+      refocus,
+      send,
+      ready,
+      setHeight,
+      setRects,
+      hover,
+      dragPhase,
+      keyboardMove,
+      activate,
+      destroy,
+      isComposing: () => composing,
+      isOpen: () => expanded,
+      isDraggable: () => draggable,
+      window: () => (alive() ? win : null),
+    }
   }
 
   // The arrival while it still holds: the bot is still there and has not
@@ -490,36 +810,6 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     return arrival
   }
 
-  function collapse () {
-    clearTimeout(collapseTimer)
-    clearTimeout(previewTimer)
-    if (!alive()) return
-    if (!expanded && !focused) return
-    const wasOpen = expanded
-    expanded = false
-    composing = false
-    // Give the keyboard back. On macOS the island is a non-activating
-    // panel, so resigning key leaves the app the user was in frontmost.
-    // Elsewhere blur() lowers the window (X11 Deactivate), which would push
-    // the always-on-top island under other windows: not focusable is enough
-    // there, and the next click elsewhere takes the keyboard.
-    if (focused) {
-      focused = false
-      if (platform === 'darwin' && typeof win.blur === 'function') win.blur()
-    }
-    win.setFocusable(false)
-    // Keep the open size until the page has closed the shell, then trim.
-    clearTimeout(trimTimer)
-    if (wasOpen) {
-      holdHeight = height
-      trimTimer = setTimeout(() => {
-        holdHeight = 0
-        place()
-      }, CLOSE_TRIM_MS)
-    }
-    place()
-  }
-
   // --- The Manager composer ---------------------------------------------------
 
   function managerView () {
@@ -527,8 +817,8 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     return manager ? botView({ ...manager, id: composer.MANAGER_ID }) : null
   }
 
-  function pushComposer () {
-    send('cma-island:composer', {
+  function composerPayload () {
+    return {
       ...composer.composerView({ manager: managerView(), conversation: managerConversation, sent, awaiting, error: composeError, live: liveReply }),
       attachments: actions.attachmentsView({ screenshot: attachedShot, file: attachedFile, saved: savedRecording, notice, localTools: localTools() }),
       screenshots: screenshotsAvailable(),
@@ -538,7 +828,14 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       waiting: view && !view.idle && view.pending && view.pending.actionable
         ? { bot: view.bot.name, kind: view.pending.kind === 'approval' ? 'approval' : 'question', prompt: String(view.pending.prompt || '').slice(0, 200) }
         : null,
-    })
+    }
+  }
+
+  // The composer's state goes to every island; only the one it is open on
+  // shows it.
+  function pushComposer () {
+    const payload = composerPayload()
+    everySurface((s) => s.send('cma-island:composer', payload))
   }
 
   async function loadManager () {
@@ -548,16 +845,13 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     return next
   }
 
-  // Click on the island (or the shortcut): open into the composer, focused.
-  function openComposer ({ keepNotice = false } = {}) {
-    if (!alive() || !view) return
-    clearTimeout(previewTimer)
-    clearTimeout(collapseTimer)
-    clearTimeout(trimTimer)
-    holdHeight = 0
-    if (!composing) haptics?.play('expand')
-    composing = true
-    expanded = true
+  // Click on an island (or the shortcut): open into the composer there,
+  // focused. One composer at a time: another island's closes.
+  function openComposerOn (s, { keepNotice = false } = {}) {
+    if (!s || !s.alive() || !view) return
+    everySurface((o) => { if (o !== s && o.isComposing()) o.collapse() })
+    activeKey = s.id
+    s.beginComposing()
     // A fresh start unless a reply is still on its way.
     if (!awaiting) {
       sent = null
@@ -566,18 +860,18 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     }
     // A notice is for the moment it was given.
     if (!keepNotice) notice = null
-    if (!win.isVisible()) win.showInactive()
-    if (!focused) {
-      focused = true
-      win.setFocusable(true)
-      win.focus()
-    }
     pushComposer()
     loadManager()
-    place()
+    s.place()
   }
 
-  const toggleComposer = () => (composing ? collapse() : openComposer())
+  // The shortcut: close the open composer, else open one on the display the
+  // pointer is on.
+  function toggleComposer () {
+    const open = composingSurface()
+    if (open) open.collapse()
+    else openComposerOn(surfaceUnderCursor())
+  }
 
   function stopReplyPoll () {
     clearInterval(replyTimer)
@@ -612,7 +906,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     if (composer.replyTo(sent, next)) {
       awaiting = false
       stopReplyPoll()
-      if (!composing) {
+      if (!composingSurface()) {
         arrival = { botId: composer.MANAGER_ID, mood: store.get()?.manager?.mood }
         sync()
       }
@@ -629,12 +923,12 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   // Enter: the text (with the attached file's line), and the screenshot held
   // for the Manager when there is one. The screenshot goes once the server
   // has it; refused (413 / 422) it is dropped and the text waits.
-  async function sendToManager (text) {
+  async function sendToManager (s, text) {
     const typed = typeof text === 'string' ? text : ''
     const held = screenshotsAvailable() ? screenShare.peek(composer.MANAGER_ID) : null
     const attachment = held ? attachmentPayload(held) : null
     const body = actions.withFile(typed, attachedFile?.path)
-    if (!composing || awaiting || (!body && !attachment)) return false
+    if (!s.isComposing() || awaiting || (!body && !attachment)) return false
     composeError = null
     notice = null
     const input = { bot_id: composer.MANAGER_ID, body }
@@ -674,38 +968,35 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
 
   // While a dialog, the explainer or the area overlay has the focus, the
   // island stays open (it would close on blur), and takes it back after.
-  async function holding (run) {
+  async function holding (s, run) {
     holdOpen++
     try {
       return await run()
     } finally {
       holdOpen--
-      if (alive() && composing && holdOpen === 0) {
-        win.setFocusable(true)
-        win.focus()
-      }
+      if (holdOpen === 0) s.refocus()
     }
   }
 
-  async function screenshot (source, { sendNow = false } = {}) {
+  async function screenshot (s, source, { sendNow = false } = {}) {
     if (!screenshotsAvailable()) {
       notice = { message: actions.NOTICES.no_screenshots }
       return pushComposer()
     }
     notice = null
     pushComposer()
-    const result = await holding(() => screenShare.request({ reason: 'button', botId: composer.MANAGER_ID, source })).catch(() => null)
+    const result = await holding(s, () => screenShare.request({ reason: 'button', botId: composer.MANAGER_ID, source })).catch(() => null)
     if (!result || result.status !== 'ok') {
       notice = actions.noticeFromRefusal(result) || { message: 'Couldn’t capture your screen. Try again.' }
       return pushComposer()
     }
     attachedShot = { preview: result.preview, width: result.width, height: result.height, source: source === 'window' ? 'window' : 'display' }
     pushComposer()
-    if (sendNow) await sendToManager('')
+    if (sendNow) await sendToManager(s, '')
   }
 
-  async function attachFile () {
-    const file = await holding(() => pickFile()).catch(() => null)
+  async function attachFile (s) {
+    const file = await holding(s, () => pickFile()).catch(() => null)
     if (!file) return
     const info = await Promise.resolve(statFile(file)).catch(() => null)
     if (!info || !info.isFile) {
@@ -717,27 +1008,27 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     pushComposer()
   }
 
-  async function startRecording (kind) {
+  async function startRecording (s, kind) {
     if (!recorder) return
     notice = null
     savedRecording = null
     // Collapse to the pill: it carries the red dot and the timer.
-    const started = await holding(() => recorder.start(kind)).catch(() => false)
-    if (started && composing) collapse()
+    const started = await holding(s, () => recorder.start(kind)).catch(() => false)
+    if (started && s.isComposing()) s.collapse()
   }
 
-  async function runAction (id) {
+  async function runAction (s, id) {
     const action = actions.validAction(id)
-    if (!action || !composing) return false
+    if (!action || !s.isComposing()) return false
     if (action === 'open-app') {
-      collapse()
+      s.collapse()
       openBot(composer.MANAGER_ID)
       return true
     }
-    if (action in actions.SCREENSHOT_SOURCE) await screenshot(actions.SCREENSHOT_SOURCE[action], { sendNow: action === 'share' })
-    else if (action === 'attach') await attachFile()
-    else if (action === 'record') await startRecording('screen')
-    else if (action === 'voice') await startRecording('voice')
+    if (action in actions.SCREENSHOT_SOURCE) await screenshot(s, actions.SCREENSHOT_SOURCE[action], { sendNow: action === 'share' })
+    else if (action === 'attach') await attachFile(s)
+    else if (action === 'record') await startRecording(s, 'screen')
+    else if (action === 'voice') await startRecording(s, 'voice')
     return true
   }
 
@@ -750,13 +1041,15 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   function recordingSaved (saved) {
     savedRecording = saved && saved.path ? { kind: saved.kind, name: saved.name, path: saved.path, durationMs: saved.durationMs } : null
     notice = null
-    if (alive() && view) openComposer({ keepNotice: true })
+    const s = activeSurface()
+    if (s && view) openComposerOn(s, { keepNotice: true })
     else pushComposer()
   }
 
   function recordingError (code, kind) {
     notice = { message: actions.NOTICES[code === 'permission' ? (kind === 'voice' ? 'voice_permission' : 'recording_permission') : code === 'busy' ? 'recording_busy' : 'recording_failed'], settings: code === 'permission' && platform === 'darwin' && kind !== 'voice' }
-    if (alive() && view) openComposer({ keepNotice: true })
+    const s = activeSurface()
+    if (s && view) openComposerOn(s, { keepNotice: true })
   }
 
   // The global shortcut (prefs.islandShortcut, a fixed list): registered
@@ -779,54 +1072,12 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     else shortcutTaken = true
   }
 
-  function expand ({ focus }) {
-    clearTimeout(collapseTimer)
-    if (!alive() || !view || view.idle) return
-    expanded = true
-    if (focus && !focused) {
-      focused = true
-      win.setFocusable(true)
-      win.focus()
-    }
-    place()
-  }
-
-  function create () {
-    win = new BrowserWindow(islandWindowOptions({ platform, preload: path.join(__dirname, 'island-preload.js') }))
-    win.setAlwaysOnTop(true, 'status')
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
-    if (platform === 'darwin') win.excludedFromShownWindowsMenu = true
-    win.webContents.on('will-navigate', (event) => event.preventDefault())
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    win.on('blur', () => { if (!holdOpen) collapse() })
-    win.on('closed', () => {
-      win = null
-      drag = null
-      current = null
-      sentCssUrl = null
-      sentChatCssUrl = null
-      composing = false
-      expanded = false
-      focused = false
-      rects = []
-      ignoring = null
-      clearInterval(pointerTimer)
-      pointerTimer = null
-    })
-    win.once('ready-to-show', () => {
-      if (!alive()) return
-      place()
-      if (view) win.showInactive()
-    })
-    win.loadFile(HTML_PATH)
-    pointerTimer = setInterval(pollPointer, POINTER_POLL_MS)
-    pointerTimer.unref?.()
-  }
 
   // Shown whenever the pref is on: the bot that needs the user, or the idle
-  // pill. (It used to show only while a bot had something to say, and only
-  // while the dock's server-side "enabled" flag was on, so with a quiet team
-  // — or the dock turned off — "Show Island" did nothing visible at all.)
+  // pill, on every display. (It used to show only while a bot had something
+  // to say, and only while the dock's server-side "enabled" flag was on, so
+  // with a quiet team — or the dock turned off — "Show Island" did nothing
+  // visible at all.)
   function sync () {
     const state = store.get()
     if (awaiting && replyTimer) pollReply()
@@ -837,58 +1088,39 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       : null
     const pendingChanged = JSON.stringify(next?.pending) !== JSON.stringify(view?.pending) || next?.bot.id !== view?.bot.id || next?.mode !== view?.mode
     view = next
-    if (!view) {
-      if (alive()) {
-        collapse()
-        win.hide()
+    reconcile()
+    everySurface((s) => s.applyView(pendingChanged))
+  }
+
+  // One island per connected display: a new display gets one, a display that
+  // went takes its island with it (its saved place stays for when it returns).
+  function reconcile () {
+    const displays = screen.getAllDisplays()
+    const ids = new Set(displays.map((d) => d.id))
+    for (const [id, s] of [...surfaces]) {
+      if (!ids.has(id)) {
+        s.destroy()
+        surfaces.delete(id)
       }
-      return
     }
-    if (!alive()) return create()
-    if ((pendingChanged || view.idle) && expanded && !focused) collapse()
-    send('cma-island:view', view)
-    pushAvatarCss()
-    pushChatCss()
-    if (!win.isVisible()) {
-      place()
-      win.showInactive()
-    }
-  }
-
-  // The web app's chat tokens (chat-tokens.js), once per URL per window: the
-  // composer wears the web composer's look. Without them, island.css's
-  // bundled values.
-  let sentChatCssUrl = null
-  function pushChatCss () {
-    const url = store.get()?.chat_css_url
-    if (!chatCss || !url || url === sentChatCssUrl) return
-    chatCss.get(url).then((css) => {
-      if (!css || !alive() || store.get()?.chat_css_url !== url) return
-      sentChatCssUrl = url
-      send('cma-island:chat-css', { url, css })
-    }).catch(() => {})
-  }
-
-  // The CFA avatar stylesheet, once per URL per window (avatar-css.js).
-  let sentCssUrl = null
-  function pushAvatarCss () {
-    const url = store.get()?.avatar_css_url
-    if (!avatarCss || !url || url === sentCssUrl) return
-    avatarCss.get(url).then((css) => {
-      if (!css || !alive() || store.get()?.avatar_css_url !== url) return
-      sentCssUrl = url
-      send('cma-island:avatar-css', { url, css })
-    }).catch(() => {})
+    if (!view) return
+    for (const d of displays) if (!surfaces.has(d.id)) surfaces.set(d.id, createSurface(d.id))
   }
 
   // A display added, removed, rescaled, rotated, or its menu bar / taskbar
-  // moved: place now (re-homed to the same edge if its display went, kept
-  // inside the work area if it shrank), and again once the OS has finished
-  // moving windows between displays (the main window may land elsewhere).
+  // moved: an island for each display there now, each placed now (re-homed to
+  // the same edge if its display went, kept inside the work area if it
+  // shrank), and again once the OS has finished moving windows between
+  // displays (the main window may land elsewhere).
   const onDisplays = () => {
-    place()
+    reconcile()
+    everySurface((s) => { if (!s.alive()) s.applyView(false) })
+    everySurface((s) => s.place())
     clearTimeout(settleTimer)
-    settleTimer = setTimeout(place, DISPLAY_SETTLE_MS)
+    settleTimer = setTimeout(() => {
+      reconcile()
+      everySurface((s) => s.place())
+    }, DISPLAY_SETTLE_MS)
   }
   screen.on('display-metrics-changed', onDisplays)
   screen.on('display-added', onDisplays)
@@ -900,110 +1132,52 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   })
   applyShortcut()
 
-  function fromIsland (event) {
-    if (!alive() || event.sender !== win.webContents) return false
-    const url = (event.senderFrame && event.senderFrame.url) || event.sender.getURL()
-    return url === HTML_URL
-  }
-
   function registerIpc (ipcMain) {
-    ipcMain.on('cma-island:ready', (event) => {
-      if (!fromIsland(event)) return
-      sentCssUrl = null
-      sentChatCssUrl = null
-      if (view) send('cma-island:view', view)
-      pushAvatarCss()
-      pushChatCss()
-      if (composing) pushComposer()
-      if (ambient) send('cma-island:ambient', ambient)
-      place()
+    // Every message names the island it came from (the sender's own window,
+    // loading our page); anything else is dropped.
+    const on = (channel, fn) => ipcMain.on(channel, (event, ...args) => {
+      const s = surfaceOf(event)
+      if (s) fn(s, ...args)
+    })
+    const handle = (channel, fn) => ipcMain.handle(channel, async (event, ...args) => {
+      const s = surfaceOf(event)
+      return s ? fn(s, ...args) : false
     })
 
-    ipcMain.on('cma-island:height', (event, value) => {
-      if (!fromIsland(event)) return
-      const next = Math.round(Number(value))
-      if (!Number.isFinite(next)) return
-      height = Math.min(Math.max(next, COMPACT_HEIGHT), MAX_HEIGHT)
-      if (expanded) place()
-    })
-
-    // The pill (and its card, while open): where the window takes the mouse.
-    ipcMain.on('cma-island:hit-rects', (event, input) => {
-      if (!fromIsland(event)) return
-      rects = validRects(input, win.getBounds())
-    })
-
-    // Hover: open the card without taking focus. Leaving closes it again,
-    // after a beat, unless the user clicked into it.
-    // Hover: a message or a question previews (the card, without taking
-    // focus) after HOVER_PREVIEW_MS; leaving closes it HOVER_LEAVE_MS later,
-    // unless the user clicked into it. Other states just lift (the page).
-    ipcMain.on('cma-island:hover', (event, inside) => {
-      if (!fromIsland(event) || drag) return
-      clearTimeout(previewTimer)
-      if (inside === true) haptics?.play('hover', 'island')
-      else haptics?.leave('island')
-      if (inside === true) {
-        clearTimeout(collapseTimer)
-        if (!expanded && previews(view)) previewTimer = setTimeout(() => { if (previews(view)) expand({ focus: false }) }, HOVER_PREVIEW_MS)
-        return
-      }
-      if (focused) return
-      clearTimeout(collapseTimer)
-      collapseTimer = setTimeout(collapse, HOVER_LEAVE_MS)
-    })
+    on('cma-island:ready', (s) => s.ready())
+    on('cma-island:height', (s, value) => s.setHeight(value))
+    on('cma-island:hit-rects', (s, input) => s.setRects(input))
+    on('cma-island:hover', (s, inside) => s.hover(inside))
 
     // The grabber's hover (haptics): only that element, only enter / leave.
-    ipcMain.on('cma-island:haptic', (event, input) => {
-      if (!fromIsland(event) || !input || typeof input !== 'object' || input.element !== 'grabber') return
+    on('cma-island:haptic', (_s, input) => {
+      if (!input || typeof input !== 'object' || input.element !== 'grabber') return
       if (input.kind === 'hover') haptics?.play('hover', 'grabber')
       else if (input.kind === 'leave') haptics?.leave('grabber')
     })
 
-    ipcMain.on('cma-island:drag', (event, input) => {
+    on('cma-island:drag', (s, input) => {
       const d = placement.validDrag(input)
-      if (!fromIsland(event) || !d) return
-      if (d.phase === 'start') dragStart(d)
-      else if (d.phase === 'move') dragMove(d)
-      else dragEnd(d)
+      if (d) s.dragPhase(d)
     })
+    on('cma-island:move', (s, input) => s.keyboardMove(input))
 
-    // Alt + arrows on the focused bar: along the edge, or to the other one.
-    ipcMain.on('cma-island:move', (event, input) => {
-      if (!fromIsland(event) || drag || !draggable || !current) return
-      const from = { displayId: current.display.id, displayBounds: current.display.bounds, edge: current.edge, offsetX: current.offsetX }
-      const next = edges.keyboardMove(from, input)
-      if (!next) return
-      prefs.set({ islandEdge: next })
-      place()
-    })
-
-    // A click on the bar: the Manager composer.
-    ipcMain.on('cma-island:compose', (event) => {
-      if (fromIsland(event)) openComposer()
-    })
+    // A click on the bar: the Manager composer, on this display.
+    on('cma-island:compose', (s) => openComposerOn(s))
 
     // Enter in the composer: to the Manager (true when the server took it).
-    ipcMain.handle('cma-island:send', async (event, text) => {
-      if (!fromIsland(event)) return false
-      return sendToManager(text)
-    })
+    handle('cma-island:send', (s, text) => sendToManager(s, text))
 
     // The actions menu: one of a fixed list (island-actions.js).
-    ipcMain.handle('cma-island:action', async (event, id) => {
-      if (!fromIsland(event)) return false
-      return runAction(id)
-    })
+    handle('cma-island:action', (s, id) => runAction(s, id))
 
     // The pill's click while recording: stop.
-    ipcMain.on('cma-island:stop-recording', (event) => {
-      if (fromIsland(event) && recorder && recording) recorder.stop()
-    })
+    on('cma-island:stop-recording', () => { if (recorder && recording) recorder.stop() })
 
     // The composer's chips: remove one, or show the file / recording in
     // Finder. Main holds the paths; the page only names which.
-    ipcMain.on('cma-island:attachment', (event, input) => {
-      if (!fromIsland(event) || !input || typeof input !== 'object') return
+    on('cma-island:attachment', (_s, input) => {
+      if (!input || typeof input !== 'object') return
       const what = input.what
       if (input.op === 'remove') {
         if (what === 'screenshot') { screenShare?.discard(composer.MANAGER_ID); attachedShot = null }
@@ -1028,44 +1202,34 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       if (input.op === 'settings') openScreenSettings()
     })
 
-    // The card, focused: a click into it, or the composer's "Answer".
-    ipcMain.on('cma-island:activate', (event) => {
-      if (!fromIsland(event)) return
-      composing = false
-      expand({ focus: true })
-    })
-
-    ipcMain.on('cma-island:collapse', (event) => {
-      if (fromIsland(event)) collapse()
-    })
+    on('cma-island:activate', (s) => s.activate())
+    on('cma-island:collapse', (s) => s.collapse())
 
     // The idle pill's click: bring the app forward.
-    ipcMain.on('cma-island:open-app', (event) => {
-      if (!fromIsland(event)) return
+    on('cma-island:open-app', (s) => {
       clearArrival()
-      collapse()
+      s.collapse()
       openApp()
     })
 
-    ipcMain.on('cma-island:open-in-app', (event, botId) => {
+    on('cma-island:open-in-app', (s, botId) => {
       const id = validId(botId)
-      if (!fromIsland(event) || !id) return
+      if (!id) return
       if (arrival?.botId === id) clearArrival()
-      collapse()
+      s.collapse()
       openBot(id)
     })
 
     // Replies: true when the server took it (the island then closes and the
     // fresh widget state decides what it shows next).
-    const reply = (run) => async (event, input) => {
-      if (!fromIsland(event)) return false
+    const reply = (run) => async (s, input) => {
       const conversation = await run(input).catch(() => null)
       if (!conversation) return false
-      collapse()
+      s.collapse()
       return true
     }
-    ipcMain.handle('cma-island:answer', reply((input) => feed.answer(input)))
-    ipcMain.handle('cma-island:decide', reply((input) => feed.decide(input)))
+    handle('cma-island:answer', reply((input) => feed.answer(input)))
+    handle('cma-island:decide', reply((input) => feed.decide(input)))
   }
 
   function clearArrival () {
@@ -1077,8 +1241,12 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   return {
     sync,
     registerIpc,
-    isVisible: () => alive() && win.isVisible(),
-    window: () => (alive() ? win : null),
+    isVisible: () => aliveSurfaces().some((s) => s.window().isVisible()),
+    // The island the user is on (the composer's, else the last one it was
+    // opened on, else the main window's display), for a dialog's parent...
+    window: () => activeSurface()?.window() || null,
+    // ...and every island window, to keep out of a screenshot.
+    windows: () => aliveSurfaces().map((s) => s.window()),
     setCapturing (on) {
       if (capturing === Boolean(on)) return
       capturing = Boolean(on)
@@ -1095,7 +1263,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       arrival = { botId: id, mood: bot.mood }
       sync()
     },
-    openComposer,
+    openComposer: (options) => openComposerOn(activeSurface() || surfaceUnderCursor(), options),
     // The widget's open chat (widget-window.js onOpenChange), or null.
     setOpenBot (id) {
       const next = validId(id) || null
@@ -1105,16 +1273,13 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     },
     setAmbient (state) {
       ambient = validAmbient(state)
-      if (ambient) send('cma-island:ambient', ambient)
+      if (ambient) everySurface((s) => s.send('cma-island:ambient', ambient))
     },
     setRecording,
     recordingSaved,
     recordingError,
     shortcutUnavailable: () => shortcutTaken,
     destroy () {
-      clearTimeout(collapseTimer)
-      clearTimeout(previewTimer)
-      clearTimeout(trimTimer)
       stopReplyPoll()
       replyStream.stop()
       if (registeredShortcut && globalShortcut) {
@@ -1122,13 +1287,13 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
         registeredShortcut = null
       }
       clearTimeout(settleTimer)
-      clearInterval(pointerTimer)
       offStore()
       offPrefs()
       screen.removeListener('display-metrics-changed', onDisplays)
       screen.removeListener('display-added', onDisplays)
       screen.removeListener('display-removed', onDisplays)
-      if (alive()) win.destroy()
+      everySurface((s) => s.destroy())
+      surfaces.clear()
     },
   }
 }

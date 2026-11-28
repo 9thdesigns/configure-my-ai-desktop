@@ -133,3 +133,32 @@ test('the generic edge maths is edge-drag.js, shared with the dock: no second co
   for (const fn of ['E.resolve(', 'E.positionFor(', 'E.dragTo(']) assert.ok(src.includes(fn), fn)
   assert.doesNotMatch(src, /const findDisplay|function findDisplay|sameRect/, 'display lookup lives in edge-drag.js')
 })
+
+// --- One place per display (the island is on every display) ------------------------
+
+const A = { id: 1, bounds: { x: 0, y: 0, width: 1440, height: 900 } }
+const B = { id: 2, bounds: { x: 1440, y: 0, width: 2560, height: 1440 } }
+const at = (d, edge, offsetX) => ({ displayId: d.id, displayBounds: d.bounds, edge, offsetX })
+
+test('places: each display finds its own, newest first, one per display, capped', () => {
+  let places = []
+  places = P.rememberPlace(places, at(A, 'top', 0.2))
+  places = P.rememberPlace(places, at(B, 'bottom', 0.7))
+  assert.deepEqual(places.map((p) => p.displayId), [2, 1])
+  assert.deepEqual(P.placeFor(places, A), at(A, 'top', 0.2))
+  assert.deepEqual(P.placeFor(places, B), at(B, 'bottom', 0.7))
+  assert.equal(P.placeFor(places, { id: 3, bounds: { x: 0, y: 0, width: 1, height: 1 } }), null)
+  places = P.rememberPlace(places, at(A, 'bottom', 0.4))
+  assert.deepEqual(places.map((p) => [p.displayId, p.edge]), [[1, 'bottom'], [2, 'bottom']], 'A moved: still one entry for A, now first')
+  // The same screen under a new id (a reboot) is found by its bounds.
+  assert.equal(P.placeFor(places, { id: 99, bounds: A.bounds }).edge, 'bottom')
+  for (let i = 10; i < 30; i++) places = P.rememberPlace(places, at({ id: i, bounds: { x: i, y: 0, width: 800, height: 600 } }, 'top', 0.5))
+  assert.equal(places.length, P.MAX_PLACES)
+})
+
+test('places: anything that does not name a display, or is junk, is dropped', () => {
+  assert.deepEqual(P.validPlaces('x'), [])
+  assert.deepEqual(P.validPlaces([{ edge: 'top', offsetX: 0.5 }, { edge: 'left', offsetX: 0.5, displayId: 1 }, null, at(A, 'top', 2)]), [at(A, 'top', 1)])
+  assert.deepEqual(P.rememberPlace([at(A, 'top', 0.2)], { edge: 'top', offsetX: 0.5 }), [at(A, 'top', 0.2)], 'no display, no memory')
+  assert.equal(P.validPlaces([at(A, 'top', 0.1), at(A, 'bottom', 0.9)]).length, 1)
+})

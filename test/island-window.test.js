@@ -88,14 +88,17 @@ test('islandPlace: the saved place on its display, the envelope and the pill', (
   assert.equal(I.islandPlace({ saved: null, displays: [], fallback: null }), null)
 })
 
-test('every island IPC is gated to the island page in the island window; the page is offline', () => {
+test('every island IPC is gated to the island page in an island window; the page is offline', () => {
   const src = fs.readFileSync(path.join(__dirname, '../src/island-window.js'), 'utf8')
   const ipc = src.slice(src.indexOf('function registerIpc'))
-  assert.equal(ipc.match(/ipcMain\.(on|handle)\('cma-island:[a-z-]+'/g).length, 18)
-  for (const handler of ipc.split(/ipcMain\.(?:on|handle)\(/).slice(1)) {
-    assert.match(handler.slice(0, 220), /fromIsland\(event\)|, reply\(/, handler.slice(0, 40))
-  }
-  assert.match(ipc, /const reply = \(run\) => async \(event, input\) => \{\n\s+if \(!fromIsland\(event\)\) return false/)
+  // Every channel goes through on() / handle(), which drop anything that is
+  // not the sender's own island window loading our page (owns()).
+  assert.equal(ipc.match(/\b(on|handle)\('cma-island:[a-z-]+'/g).length, 18)
+  assert.doesNotMatch(ipc, /ipcMain\.(on|handle)\('cma-island/, 'no channel bypasses the gate')
+  assert.match(ipc, /const on = \(channel, fn\) => ipcMain\.on\(channel, \(event, \.\.\.args\) => \{\n\s+const s = surfaceOf\(event\)\n\s+if \(s\) fn\(s, \.\.\.args\)/)
+  assert.match(ipc, /const handle = \(channel, fn\) => ipcMain\.handle\(channel, async \(event, \.\.\.args\) => \{\n\s+const s = surfaceOf\(event\)\n\s+return s \? fn\(s, \.\.\.args\) : false/)
+  assert.match(src, /const surfaceOf = \(event\) => aliveSurfaces\(\)\.find\(\(s\) => s\.owns\(event\)\)/)
+  assert.match(src, /event\.sender !== win\.webContents/)
   assert.match(src, /return url === HTML_URL/)
   assert.match(src, /win\.setAlwaysOnTop\(true, 'status'\)/)
   const html = fs.readFileSync(path.join(__dirname, '../src/island.html'), 'utf8')

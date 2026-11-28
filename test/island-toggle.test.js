@@ -224,15 +224,17 @@ test('notched MacBook: at top centre the pill wraps the notch, at the very top',
   island.destroy()
 })
 
-test('secondary display: the pill follows the main window there, flush under its top taskbar', async () => {
+test('secondary display: it has its own pill, flush under its top taskbar (the MacBook keeps its notch pill)', async () => {
   const d = I.islandDisplay({ displays: [NOTCH, LEFT], primary: NOTCH, mainBounds: { x: -1500, y: 0, width: 1200, height: 800 } })
   assert.equal(d.id, 2)
-  const { island, win } = setup({ electronOptions: { displays: [NOTCH, LEFT], primary: NOTCH }, mainBounds: { x: -1500, y: 0, width: 1200, height: 800 } })
+  const { electron, island } = setup({ electronOptions: { displays: [NOTCH, LEFT], primary: NOTCH }, mainBounds: { x: -1500, y: 0, width: 1200, height: 800 } })
   await tick()
-  const pill = lastPill(win())
+  const [mac, monitor] = electron.windows
+  const pill = lastPill(monitor)
   assert.equal(pill.screenX, -1920 + 960)
   assert.equal(pill.wrap, false, 'no notch on a monitor')
-  assert.equal(win().bounds.y, -152, 'under the top taskbar')
+  assert.equal(monitor.bounds.y, -152, 'under the top taskbar')
+  assert.equal(lastPill(mac).wrap, true, 'the MacBook wraps its notch')
   island.destroy()
 })
 
@@ -253,18 +255,21 @@ test('a narrow or portrait work area keeps the pill on screen', async () => {
   island.destroy()
 })
 
-test('display changes re-place the window on the display the main window is now on', async () => {
-  const { electron, island, win } = setup({ electronOptions: { displays: [NOTCH, LEFT], primary: NOTCH }, mainBounds: { x: -1500, y: 0, width: 1200, height: 800 } })
+test('display changes: an island per display now there, each placed for its own display', async () => {
+  const { electron, island } = setup({ electronOptions: { displays: [NOTCH, LEFT], primary: NOTCH }, mainBounds: { x: -1500, y: 0, width: 1200, height: 800 } })
   await tick()
-  assert.equal(lastPill(win()).screenX, -960, 'on the left monitor with the app')
-  // Unplug the left monitor.
+  const [mac, monitor] = electron.windows
+  assert.equal(lastPill(monitor).screenX, -960, 'on the left monitor')
+  assert.equal(lastPill(mac).screenX, 756, 'and on the MacBook')
+  // Unplug the left monitor: its island goes; the MacBook's stays.
   electron.screen.displays = [NOTCH]
   electron.screen.emit('display-removed')
-  assert.equal(lastPill(win()).screenX, 756, 'back on the MacBook')
+  assert.deepEqual([monitor.destroyed, mac.destroyed], [true, false])
+  assert.equal(lastPill(mac).screenX, 756, 'the MacBook')
   // Resolution change on the MacBook (More Space): a bigger display.
   electron.screen.displays = [{ ...NOTCH, bounds: { x: 0, y: 0, width: 1800, height: 1169 }, workArea: { x: 0, y: 37, width: 1800, height: 1132 } }]
   electron.screen.primary = electron.screen.displays[0]
   electron.screen.emit('display-metrics-changed')
-  assert.equal(lastPill(win()).screenX, 900)
+  assert.equal(lastPill(mac).screenX, 900)
   island.destroy()
 })

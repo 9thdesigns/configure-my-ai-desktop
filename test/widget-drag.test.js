@@ -391,27 +391,56 @@ test('the island: slides along the top edge, the magnet catches it at centre, pa
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('the island: kept on screen when the work area shrinks; the same edge on the laptop when its display goes', async () => {
+test('the island, on every display: each keeps its own place; kept on screen when a work area shrinks; a display unplugged takes its island with it, and back it returns where it was', async () => {
   const { dir, file } = tempPrefs()
   const electron = fakeElectron([laptop, external])
-  const { island, ipc, win } = await startIsland({ file, electron })
-  // Onto the external display, bottom edge, far left.
-  drag(ipc, 'cma-island:drag', win, { x: 756, y: 50 }, { x: -1900, y: 950 })
-  assert.equal(pillOf(win).edge, 'bottom')
-  assert.ok(win.getBounds().x >= -1920, 'on the external display, the window inside it')
+  const { island, ipc, prefs } = await startIsland({ file, electron })
+  const islands = () => electron.windows.filter((w) => !w.destroyed && /island\.html/.test(w.url || ''))
+  const [onLaptop, onExternal] = islands()
+  assert.equal(islands().length, 2, 'one window per display')
+  assert.equal(pillOf(onLaptop).edge, 'top')
+  // Drag the external's island to its bottom edge, far left: the pointer may
+  // wander, the pill slides along its own display; the laptop's stays put.
+  drag(ipc, 'cma-island:drag', onExternal, { x: -960, y: 50 }, { x: -1900, y: 950 })
+  assert.equal(pillOf(onExternal).edge, 'bottom')
+  assert.ok(onExternal.getBounds().x >= -1920, 'on the external display, the window inside it')
+  assert.equal(pillOf(onLaptop).edge, 'top', 'the laptop island did not move')
+  assert.equal(pillOf(onLaptop).screenX, 756)
+  const draggedX = pillOf(onExternal).screenX
+  const saved = prefs.get().islandPlaces
+  assert.deepEqual(saved.map((p) => [p.displayId, p.edge]), [[2, 'bottom']])
   // Its resolution drops: still inside the (smaller) display.
   electron.screen.displays = [laptop, { ...external, bounds: { x: -1280, y: 0, width: 1280, height: 720 }, workArea: { x: -1280, y: 0, width: 1280, height: 690 } }]
   electron.screen.emit('display-metrics-changed')
-  const b = win.getBounds()
+  const b = onExternal.getBounds()
   assert.ok(b.x >= -1280 && b.x + b.width <= 0, `x inside (${b.x})`)
   assert.equal(b.y + b.height, 690, 'flush to the new bottom')
-  // Unplugged: the bottom edge of the laptop, at the same offset.
+  // Unplugged: its island goes; the laptop's is untouched.
   electron.screen.displays = [laptop]
   electron.screen.emit('display-removed')
-  const home = win.getBounds()
+  assert.equal(onExternal.destroyed, true)
+  assert.equal(onLaptop.destroyed, false)
+  assert.equal(pillOf(onLaptop).edge, 'top')
+  // Plugged back in (same display): a new island, where it was dragged.
+  electron.screen.displays = [laptop, external]
+  electron.screen.emit('display-added')
+  await tick()
+  const [, back] = islands()
+  assert.equal(pillOf(back).edge, 'bottom')
+  assert.equal(pillOf(back).screenX, draggedX, 'at the same offset')
+  island.destroy()
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('the island: a place saved before there was one per display (islandEdge) on a display that is gone lands on the main display, as it did', async () => {
+  const { dir, file } = tempPrefs()
+  fs.writeFileSync(file, JSON.stringify({ islandEdge: { displayId: 2, displayBounds: external.bounds, edge: 'bottom', offsetX: 0.25 } }))
+  const electron = fakeElectron([laptop])
+  const { island, win } = await startIsland({ file, electron })
   assert.equal(pillOf(win).edge, 'bottom')
-  assert.equal(home.y + home.height, 982)
-  assert.ok(home.x >= 0, 'on the laptop')
+  const b = win.getBounds()
+  assert.equal(b.y + b.height, 982)
+  assert.equal(Math.round(pillOf(win).screenX), Math.round(0.25 * 1512))
   island.destroy()
   fs.rmSync(dir, { recursive: true, force: true })
 })
