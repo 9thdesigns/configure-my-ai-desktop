@@ -122,7 +122,7 @@ pageTest('the composer: a 36px pill, 14px text; the mic at the trailing edge, a 
   assert.equal(await page.locator('.compose-line').count(), 2, "the Manager's last two lines")
 })
 
-pageTest('Enter sends; the dots while the reply comes; the reply comes in as if typed', async (page) => {
+pageTest('Enter sends; the dots while the reply comes; a reply that arrives whole comes in as if typed', async (page) => {
   await open(page)
   await page.clock.runFor(1500)
   await page.fill('[data-role="input"]', 'Show me the plan')
@@ -238,4 +238,28 @@ pageTest('the card (a question, a preview) opens 420 wide, OpenBot\'s expanded w
   await page.evaluate(({ view, layout }) => { window.__cma.view(view); window.__cma.layout(layout) }, { view: question, layout: { ...CLOSED, expanded: true, focused: true } })
   await page.clock.runFor(1500)
   assert.equal(Math.round((await box(page, '#island')).width), 420)
+})
+
+pageTest('a streaming reply is shown as it arrives: one line that grows in place, no typing it out, no flicker', async (page) => {
+  await open(page)
+  await page.clock.runFor(1500)
+  const sent = { body: 'Plan my week' }
+  const push = (reply, awaiting = true) => page.evaluate(({ c, sent, reply, awaiting }) => window.__cma.composer({ ...c, sent, awaiting, reply }), { c: COMPOSER, sent, reply, awaiting })
+  await push(null)
+  assert.equal(await page.locator('.compose-typing').count(), 1, 'dots until the first beat')
+  await push({ id: '9', body: 'On it.', streaming: true })
+  // At once: no reveal frames to wait for.
+  assert.equal(await page.locator('.compose-line.is-reply').textContent(), 'On it.')
+  assert.equal(await page.locator('.compose-typing').count(), 0)
+  await page.evaluate(() => { window.__line = document.querySelector('.compose-line.is-reply') })
+  await push({ id: '9', body: 'On it.\n\nDone.', streaming: true })
+  assert.equal(await page.locator('.compose-line.is-reply').textContent(), 'On it.\n\nDone.')
+  assert.equal(await page.evaluate(() => window.__line === document.querySelector('.compose-line.is-reply')), true, 'the same element, grown')
+  assert.equal(await page.locator('.compose-line.is-reply[data-streaming]').count(), 1)
+  // Settled: the same line, the same text, nothing starts over.
+  await push({ id: '9', body: 'On it.\n\nDone.', streaming: false }, false)
+  await page.clock.runFor(2000)
+  assert.equal(await page.locator('.compose-line.is-reply').textContent(), 'On it.\n\nDone.')
+  assert.equal(await page.evaluate(() => window.__line === document.querySelector('.compose-line.is-reply')), true)
+  assert.equal(await page.locator('.compose-line.is-reply[data-streaming]').count(), 0)
 })

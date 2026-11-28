@@ -211,3 +211,63 @@ test('a refused settings write refetches, so the optimistic guess is undone', as
   assert.equal(store.get().seats.find((s) => s.bot_id === OPS).pinned, false, 'back to what the server says')
   assert.deepEqual(server.calls.slice(-2).map((c) => `${c.method} ${c.path}`), [`PATCH ${WIDGET_PATH}`, `GET ${WIDGET_JSON_PATH}`])
 })
+
+// --- The reply stream's transport (reply-stream.js) -----------------------------
+
+test('feed.openStream: the injected transport, or null (the caller polls)', () => {
+  const store = createWidgetStore()
+  const opened = []
+  const feed = createWidgetFeed({ store, request: async () => ({ status: 0 }), stream: (input) => { opened.push(input.path); return { close () {} } } })
+  assert.ok(feed.openStream({ path: '/desktop/widget/bots/manager/stream?conversation_id=x' }))
+  assert.deepEqual(opened, ['/desktop/widget/bots/manager/stream?conversation_id=x'])
+  assert.equal(createWidgetFeed({ store, request: async () => ({ status: 0 }) }).openStream({ path: '/x' }), null)
+})
+
+test('electronStream: GET as text/event-stream on our origin with the session; chunks in order; end once; close aborts', async () => {
+  const { EventEmitter } = require('node:events')
+  const Module = require('node:module')
+  const made = []
+  class Req extends EventEmitter {
+    constructor (o) { super(); this.options = o; this.headers = {}; this.aborted = false; made.push(this) }
+    setHeader (k, v) { this.headers[k] = v }
+    end () {}
+    abort () { this.aborted = true; this.emit('abort') }
+  }
+  const fake = { net: { request: (o) => new Req(o) }, session: { defaultSession: { id: 'default' } } }
+  const orig = Module._load
+  Module._load = function (req, ...a) { return req === 'electron' ? fake : orig.call(this, req, ...a) }
+  try {
+    const { electronStream } = require('../src/widget-feed')
+    const log = []
+    const handle = electronStream({ path: '/desktop/widget/bots/manager/stream?conversation_id=x', onStatus: (s) => log.push(['status', s]), onChunk: (c) => log.push(['chunk', c]), onEnd: () => log.push(['end']) })
+    const req = made[0]
+    assert.equal(req.options.method, 'GET')
+    assert.match(req.options.url, /^https:\/\/[^/]+\/desktop\/widget\/bots\/manager\/stream\?conversation_id=x$/)
+    assert.equal(req.options.useSessionCookies, true)
+    assert.equal(req.options.redirect, 'manual')
+    assert.deepEqual([req.headers.Accept, req.headers['X-CMA-Desktop']], ['text/event-stream', '1'])
+    const res = Object.assign(new EventEmitter(), { statusCode: 200 })
+    req.emit('response', res)
+    res.emit('data', Buffer.from('event: delta\n'))
+    res.emit('data', 'data: {}\n\n')
+    res.emit('end')
+    res.emit('end')
+    assert.deepEqual(log, [['status', 200], ['chunk', 'event: delta\n'], ['chunk', 'data: {}\n\n'], ['end']])
+    handle.close()
+
+    // Not 200: told, aborted, ended.
+    const log2 = []
+    electronStream({ path: '/desktop/widget/bots/manager/stream?conversation_id=x', onStatus: (s) => log2.push(s), onChunk () {}, onEnd: () => log2.push('end') })
+    made[1].emit('response', Object.assign(new EventEmitter(), { statusCode: 503 }))
+    assert.deepEqual(log2, [503, 'end'])
+    assert.equal(made[1].aborted, true)
+
+    // Never off our origin: a path that is not ours never reaches net.
+    const log3 = []
+    electronStream({ path: '@evil.example/x', onStatus: (s) => log3.push(s), onChunk () {}, onEnd: () => log3.push('end') })
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual([made.length, log3], [2, [0, 'end']])
+  } finally {
+    Module._load = orig
+  }
+})

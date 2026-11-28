@@ -27,7 +27,7 @@ const { defaultColors, colorsFromPage, overlayOptions, hasVibrancy, vibrancyOpti
 const { applyBadge } = require('./badge')
 const { createPrefs } = require('./prefs')
 const { createTray } = require('./tray')
-const { createWidgetStore, createWidgetFeed, electronRequest } = require('./widget-feed')
+const { createWidgetStore, createWidgetFeed, electronRequest, electronStream } = require('./widget-feed')
 const { createAvatarCssCache, electronFetchText } = require('./avatar-css')
 const { sanitizeChatTokens, validChatCssUrl } = require('./chat-tokens')
 const { validId, botById } = require('./widget-state')
@@ -592,7 +592,7 @@ function startWidgetFeedAndTray () {
   cable = typeof WebSocket === 'function'
     ? createCable({ WebSocketImpl: WebSocket, getCookieHeader: electronCookieHeader, onRefetch: () => widgetFeed.refresh().catch(() => {}), onThreads: () => widget?.refreshThreads?.() })
     : null
-  widgetFeed = createWidgetFeed({ store: widgetStore, request: electronRequest, onStream: (name) => cable?.setStream(name) })
+  widgetFeed = createWidgetFeed({ store: widgetStore, request: electronRequest, stream: electronStream, onStream: (name) => cable?.setStream(name) })
   widgetFeed.start()
   // The CFA avatar stylesheet the dock and the island share, cached on disk.
   const avatarCss = createAvatarCssCache({ dir: path.join(app.getPath('userData'), 'avatar-css'), fetchText: electronFetchText })
