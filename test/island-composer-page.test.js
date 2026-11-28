@@ -99,6 +99,8 @@ pageTest('open: 440 wide, 24px corners, 18px shoulders and the open shadow; rows
   assert.equal(Math.round(b.width), 440)
   assert.equal(await cs(page, '.island-clip', 'borderBottomLeftRadius'), '24px')
   assert.equal((await box(page, '.shoulder-start')).width, 18)
+  // The shadow is a CSS transition, on the browser's own clock rather than the paused one.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))))
   assert.match(await cs(page, '#island', 'filter'), /drop-shadow\(rgba\(0, 0, 0, 0\.55\) 0px 0px 12px\)/)
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.role), 'input', 'focus in the composer')
 })
