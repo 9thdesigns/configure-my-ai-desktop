@@ -1,9 +1,9 @@
 // The island page's Manager composer, in Playwright on a paused fake clock
 // (every frame is the test's to run): a click asks main to open it; open,
 // the shell springs to 440 wide with 24px corners and 18px shoulders, and its
-// rows come in 90ms later, 40ms apart, blur clearing; the composer is a 36px
-// pill with 14px text, the mic at the trailing edge until there is text and
-// then a 28px send; Enter sends; the reply comes in as if typed; Esc takes
+// rows come in 90ms later, 40ms apart, blur clearing; the composer is a 32px
+// pill with 13px text (OpenBot's island reply), the mic at the trailing edge
+// until there is text and then a 24px send; Enter sends; the reply comes in as if typed; Esc takes
 // the content out over 280ms before asking main to close, then the shell
 // closes. Reduced motion: opacity fades. Skipped where Playwright (or its
 // Chromium) is not installed.
@@ -103,11 +103,11 @@ pageTest('open: 440 wide, 24px corners, 18px shoulders and the open shadow; rows
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.role), 'input', 'focus in the composer')
 })
 
-pageTest('the composer: a 36px pill, 14px text; the mic at the trailing edge, a 28px send once there is text', async (page) => {
+pageTest('the composer: a 32px pill, 13px text; the mic at the trailing edge, a 24px send (28px to hit) once there is text', async (page) => {
   await open(page)
   await page.clock.runFor(1500)
-  assert.equal(Math.round((await box(page, '.composer-pill')).height), 36)
-  assert.equal(await cs(page, '[data-role="input"]', 'fontSize'), '14px')
+  assert.equal(Math.round((await box(page, '.composer-pill')).height), 32)
+  assert.equal(await cs(page, '[data-role="input"]', 'fontSize'), '13px')
   assert.equal(await page.locator('[data-role="mic"]').isVisible(), true)
   assert.equal(await page.locator('[data-role="send"]').isVisible(), false)
   const actions = await box(page, '[data-role="compose-actions"]')
@@ -117,7 +117,9 @@ pageTest('the composer: a 36px pill, 14px text; the mic at the trailing edge, a 
   await page.fill('[data-role="input"]', 'Show me the plan')
   assert.equal(await page.locator('[data-role="mic"]').isVisible(), false)
   const send = await box(page, '[data-role="send"]')
-  assert.deepEqual([send.width, send.height], [28, 28])
+  assert.deepEqual([send.width, send.height], [24, 24])
+  const hit = await page.locator('[data-role="send"]').evaluate((el) => { const b = getComputedStyle(el, '::before'); return [parseFloat(b.width), parseFloat(b.height)] })
+  assert.deepEqual(hit, [28, 28], 'a 28px hit target around the 24px disc')
   assert.ok(pill.x + pill.width - (send.x + send.width) < 10, 'send at the trailing edge')
   assert.equal(await page.locator('.compose-line').count(), 2, "the Manager's last two lines")
 })

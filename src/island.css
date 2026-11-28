@@ -385,7 +385,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* --- The Manager composer (island-composer.js, island-view.js) ----------
    Click the island and it opens 440 wide into the Manager: its avatar and
-   name, its last two lines, and a composer — a 36px pill, 14px text, an
+   name, its last two lines, and a composer — a 32px pill, 13px text, an
    actions button at the leading edge and, at the trailing edge, the mic
    (empty) or a 28px send (once there is text). The composer wears the web
    composer's tokens: the web app's sheet (the feed's chat_css_url,
@@ -448,11 +448,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 36px;
-  padding: 0 4px;
+  height: 32px;
+  padding: 0 3px;
   background: var(--composer-bg);
   border: 1px solid var(--composer-border);
-  border-radius: 18px;
+  border-radius: 16px;
 }
 .composer-pill:focus-within { border-color: var(--composer-border-focus); }
 .composer-input {
@@ -464,7 +464,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: none;
   color: var(--chat-ink);
   font-family: var(--chat-font-family);
-  font-size: var(--chat-font-size);
+  font-size: 13px;
   outline: none;
   -webkit-user-select: text;
   user-select: text;
@@ -480,6 +480,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   display: grid;
   place-items: center;
 }
+/* OpenBot's island reply: a 32px pill, 13px text, a 24px send inside it. The
+   send keeps a 28px hit target (a transparent ring around the 24px disc). */
+.composer-send { width: 24px; height: 24px; position: relative; margin-right: 1px; }
+.composer-send::before { content: ""; position: absolute; inset: -2px; border-radius: 50%; }
 .composer-btn { background: none; color: var(--composer-icon-ink); }
 .composer-btn:hover:not([aria-disabled="true"]) { background: var(--composer-send-disabled-bg); color: var(--chat-ink); }
 .composer-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
