@@ -342,6 +342,29 @@ function loadOffset (file) {
   }
 }
 
+// A double-click on a seat arrives as two messages: the first click's
+// recents (cma-widget:recents) and then the second's open (cma-widget:open).
+// Handled one by one, the pair glitched: the card budded out and jumped to
+// the quick chat, an open chat closed and reopened mid-spring, and a bot
+// with no chats opened and closed. The open that lands within
+// DOUBLE_CLICK_MS of that seat's click is the double-click's second half,
+// and finishes the first click's motion instead of starting another:
+//   'morph'  — the card that just opened grows into the chat (the same
+//              spring as a row of the card)
+//   'open'   — the card had not appeared yet (its list still loading): go
+//              straight to the chat, dropping the card
+//   'ignore' — the first click closed this bot's panel, or already opened
+//              its chat: leave it as it is (no reopen, no close)
+//   null     — not a double-click: the open's own rules apply
+const DOUBLE_CLICK_MS = 500
+function secondClickAction ({ last, id, now, expanded, mode, openBotId }) {
+  if (!last || last.botId !== id || !(now - last.at >= 0 && now - last.at <= DOUBLE_CLICK_MS)) return null
+  if (last.result === 'closed') return 'ignore'
+  if (expanded && openBotId === id && mode === 'recents') return 'morph'
+  if (expanded && openBotId === id && (mode === 'chat' || mode === 'thread')) return 'ignore'
+  return 'open'
+}
+
 // After this many moves in a row that did not land where asked, the platform
 // is taken not to allow moving windows, and dragging stops.
 const MAX_MISSED_MOVES = 3
@@ -366,13 +389,16 @@ const DRAG_TICK_MS = 16
 const TRIM_DELAY_MS = 700
 const CLOSE_MS = 320
 
-function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval } }) {
+function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
   const { BrowserWindow, screen, session } = electron
 
   let ambient = null // ambient.js: the screen locked / asleep, reduced transparency
   let win = null
   let expanded = false
   let openBotId = null
+  // The last seat click (cma-widget:recents): { botId, at, result: 'opened' | 'closed' }
+  // — for the double-click's second half (secondClickAction).
+  let lastSeatClick = null
   let mode = 'chat' // what the expanded window shows: 'chat', 'picker' or 'recents'
   let closingMode = null // what the closing panel showed
   // The recents card: the seat it buds from (px down the collapsed dock
@@ -735,6 +761,8 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
   function expand (botId, pin = null, { fromCard = false } = {}) {
     if (!alive()) return
     recentsSeq++
+    // A row of the card (or its "New chat") is its own click, not a seat's.
+    if (fromCard || pin) lastSeatClick = null
     pinned = pin
     steppingBack = false
     openBotId = botId
@@ -1063,8 +1091,12 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     ipcMain.on('cma-widget:open', (event, botId) => {
       const id = validId(botId)
       if (!fromWidget(event) || !id) return
+      const second = secondClickAction({ last: lastSeatClick, id, now: clock(), expanded, mode, openBotId })
+      lastSeatClick = null
+      if (second === 'ignore') return
       haptics?.play('click')
-      if (expanded && mode === 'chat' && openBotId === id) return collapse()
+      if (second === 'morph') return expand(id, null, { fromCard: true })
+      if (!second && expanded && mode === 'chat' && openBotId === id) return collapse()
       feed.setFocus(id).catch(() => {})
       expand(id)
     })
@@ -1117,7 +1149,9 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
       const seatY = Number(input.seat_y)
       if (!id || !Number.isFinite(seatY) || seatY < 0 || seatY > dockHeight || !dockBots(store.get()).some((b) => b.id === id)) return
       haptics?.play('click')
-      if (expanded && mode !== 'picker' && openBotId === id) return collapse()
+      const closing = expanded && mode !== 'picker' && openBotId === id
+      lastSeatClick = { botId: id, at: clock(), result: closing ? 'closed' : 'opened' }
+      if (closing) return collapse()
       feed.setFocus(id).catch(() => {})
       openRecents(id, Math.round(seatY))
     })
@@ -1147,7 +1181,9 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     })
 
     ipcMain.on('cma-widget:collapse', (event) => {
-      if (fromWidget(event)) collapse()
+      if (!fromWidget(event)) return
+      lastSeatClick = null
+      collapse()
     })
 
     // The bot in the main window; from a chat pinned to a row, that row.
@@ -1267,6 +1303,8 @@ module.exports = {
   dockOffset,
   MAX_MISSED_MOVES,
   layoutFor,
+  DOUBLE_CLICK_MS,
+  secondClickAction,
   validRects,
   cursorOverRects,
   validDrag,
