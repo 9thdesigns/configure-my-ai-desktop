@@ -292,7 +292,8 @@ test('dock: away (locked, asleep, hidden), the shelf holds its pills; back, thei
     await page.evaluate(() => window.__cma.ambient({ paused: false, transparency: 'normal', motion: 'normal' }))
     await page.clock.runFor(600 + 8000 + 1000)
     // Its leaving animation is a Web Animation (not on the fake clock): finish it.
-    await page.evaluate(async () => { document.getAnimations().forEach((a) => { if (a.effect.getComputedTiming().endTime !== Infinity) a.finish() }); await new Promise((resolve) => setTimeout(resolve, 0)) })
+    // (Wait on the animations' own promises: a setTimeout here would be the paused fake clock's, and never fire.)
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getComputedTiming().endTime !== Infinity).map((a) => { a.finish(); return a.finished.catch(() => {}) })))
     await page.clock.runFor(10)
     assert.equal(await count(), 0, 'back: it runs out its time and leaves')
   } finally {

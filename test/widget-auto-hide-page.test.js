@@ -71,6 +71,12 @@ const translateX = (page) => page.evaluate(() => {
   return v ? parseFloat(v) : 0
 })
 const stripShown = (page) => page.evaluate(() => !document.getElementById('dock-strip').hidden)
+// CSS animations and transitions run on the browser's own clock, not on the
+// paused fake one: let the finite ones (the strip sliding in) finish before
+// the mouse is put on what they are moving.
+const settle = (page) => page.evaluate(() => Promise.all(document.getAnimations()
+  .filter((a) => a.effect && a.effect.getComputedTiming().iterations !== Infinity)
+  .map((a) => a.finished.catch(() => {}))))
 const lastRects = (page) => page.evaluate(() => window.__cma.rects.at(-1))
 const setState = (page, bots, extra = {}) => page.evaluate(({ bots, extra }) => window.__cma.state({ bots, candidates: [], focused_bot_id: null, workspace: null, auto_hide: true, ...extra }), { bots, extra })
 
@@ -93,6 +99,7 @@ pageTest('pref on: 900ms unused, then it tucks 90px on the spring (a small overs
 
 pageTest('hovering the strip slides it back out; leaving tucks it again after 900ms', async (page) => {
   await page.clock.runFor(2500)
+  await settle(page)
   const r = (await lastRects(page))[0]
   await page.mouse.move(r.x + 1, r.y + r.height / 2)
   await page.clock.runFor(1500)
