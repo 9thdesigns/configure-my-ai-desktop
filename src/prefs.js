@@ -35,14 +35,21 @@
 //   islandEdge              — where the island is attached: { displayId,
 //                             displayBounds, edge: 'top' | 'bottom', offsetX
 //                             0..1 } (island-placement.js), or null (top
-//                             centre). Migrated once from the old per-display
+//                             centre): the place last set, on any display.
+//                             Migrated once from the old per-display
 //                             islandPositions, which is then dropped.
+//   islandPlaces            — one place per display, newest first, at most 8
+//                             (same shape as islandEdge, each naming its
+//                             display): the island is on every display, and
+//                             each remembers where it was dragged. A display
+//                             with none yet is at top centre; islandEdge
+//                             stands in for the one whose display is gone.
 
 const fs = require('node:fs')
 const path = require('node:path')
 const { validEntries, validIslandPos } = require('./widget-placement')
 const { validDockPos } = require('./dock-placement')
-const { validIslandEdge, migrateIslandPositions } = require('./island-placement')
+const { validIslandEdge, validPlaces, migrateIslandPositions } = require('./island-placement')
 const { validShortcut, DEFAULT_SHORTCUT } = require('./island-composer')
 
 // Keys whose values are structures, each with its own validator; the rest
@@ -50,6 +57,7 @@ const { validShortcut, DEFAULT_SHORTCUT } = require('./island-composer')
 const STRUCTURED = {
   widgetPositions: (v) => validEntries(v, validDockPos),
   islandEdge: (v) => validIslandEdge(v),
+  islandPlaces: (v) => validPlaces(v),
   islandShortcut: (v) => validShortcut(v),
 }
 
@@ -63,6 +71,7 @@ function defaults (platform = process.platform) {
     shareScreen: false,
     widgetPositions: [],
     islandEdge: null,
+    islandPlaces: [],
     islandShortcut: DEFAULT_SHORTCUT,
     hapticsEnabled: true,
   }

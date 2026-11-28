@@ -78,6 +78,37 @@ function validIslandEdge (p) {
   return out
 }
 
+// One saved place per display (the dock does the same with widgetPositions):
+// newest first, at most MAX_PLACES, each a validIslandEdge that names its
+// display. The island on a display finds its own, so dragging it on one
+// screen never moves it on another.
+const MAX_PLACES = 8
+const forDisplay = (entry, display) => Boolean(entry && display) && E.findDisplay([display], entry) !== null
+
+function validPlaces (input) {
+  if (!Array.isArray(input)) return []
+  const out = []
+  for (const raw of input) {
+    const place = validIslandEdge(raw)
+    if (!place || (place.displayId === undefined && !place.displayBounds)) continue
+    if (out.some((e) => forDisplay(e, { id: place.displayId, bounds: place.displayBounds }))) continue
+    out.push(place)
+    if (out.length >= MAX_PLACES) break
+  }
+  return out
+}
+
+// This display's saved place, or null.
+const placeFor = (places, display) => (Array.isArray(places) ? places.find((e) => forDisplay(e, display)) : null) || null
+
+// The memory with this place first (and any older one for the same display gone).
+function rememberPlace (places, place) {
+  const next = validIslandEdge(place)
+  if (!next || (next.displayId === undefined && !next.displayBounds)) return validPlaces(places)
+  const here = { id: next.displayId, bounds: next.displayBounds }
+  return [next, ...(Array.isArray(places) ? places : []).filter((e) => !forDisplay(e, here))].slice(0, MAX_PLACES)
+}
+
 // The island's old memory (widget-placement.js validIslandPos entries, newest
 // first: { id, bounds, pos: { snap: 'top-center' } | { dx, dy } }) as a place
 // on an edge, once. A spot in the upper half of its display goes to the top
@@ -228,6 +259,10 @@ module.exports = {
   PAD,
   DEFAULT_NOTCH,
   validIslandEdge,
+  MAX_PLACES,
+  validPlaces,
+  placeFor,
+  rememberPlace,
   migrateIslandPositions,
   notchFor,
   parseNotch,

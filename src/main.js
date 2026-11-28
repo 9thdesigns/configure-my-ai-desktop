@@ -659,7 +659,7 @@ function startWidgetFeedAndTray () {
       island?.setCapturing(on)
       widget?.setCapturing(on)
     },
-    ownWindows: () => [widget?.window(), island?.window()],
+    ownWindows: () => [widget?.window(), ...(island?.windows() || [])],
     // The island's Screenshot ▸ Select area (src/area-select.js).
     selectArea: (() => { const areas = createAreaSelect(); return (image) => areas.select(image) })(),
   })
