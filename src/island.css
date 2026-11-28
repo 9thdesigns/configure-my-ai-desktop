@@ -162,6 +162,45 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .badge-slot { position: absolute; top: -4px; right: -6px; pointer-events: none; }
 .badge-slot[hidden] { display: none; }
 
+/* The active row (island-active.js): the dock's other active faces in a
+   stack just after the lead (clear of its badge), overlapping by 6px, each ringed 2px in the pill's fill
+   so it reads cut out of the face in front (OpenBot's stacked avatars, our
+   values). Each carries the dock's jelly badge at .6, so the lead's stays loudest;
+   "+N" is an 18px pill. A face buds in (scale .6 → 1, the badge's 200ms
+   (.2, 0, 0, 1)); reduced motion: no motion. */
+.stack { flex: none; display: flex; align-items: center; margin-left: 2px; }
+.stack[hidden] { display: none; }
+.stack-face { position: relative; display: grid; margin-left: -6px; animation: stack-in 200ms cubic-bezier(0.2, 0, 0, 1) both; }
+.stack-face:first-child { margin-left: 0; }
+.stack-face:nth-child(1) { z-index: 3; }
+.stack-face:nth-child(2) { z-index: 2; }
+.stack-face > .avatar { --face: calc(var(--island-face) - 2px); --cfa-size: calc(var(--island-face) - 2px); box-shadow: 0 0 0 2px var(--pill); }
+.stack-face[data-working="true"] > .avatar { animation: thinking var(--dur-thinking) ease-in-out infinite; }
+.stack-face[data-working="true"] > .avatar[data-mode="cfa"] { animation: none; }
+.stack-badge { position: absolute; top: -4px; right: -5px; transform: scale(0.6); transform-origin: 100% 0; pointer-events: none; }
+.stack-badge .jelly { --jelly-ring: var(--pill); }
+.stack-more {
+  margin-left: 4px;
+  height: 18px;
+  min-width: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--pill-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.island[data-stacked] .avatar-wrap { z-index: 4; }
+@keyframes stack-in { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+:root[data-motion="reduce"] .stack-face { animation: none; }
+:root[data-motion="reduce"] .stack-face > .avatar { animation: none !important; }
+.island[data-wrap][data-chip="recording"] .stack { display: none; }
+.island[data-chip="open"] .chip { background: var(--pill-2); color: var(--muted); }
+
 /* The hover growth, away from the edge (--grow, a spring). */
 .island .island-bar { padding-bottom: var(--grow, 0px); }
 .island[data-edge="bottom"] .island-bar { padding-bottom: 0; padding-top: var(--grow, 0px); }

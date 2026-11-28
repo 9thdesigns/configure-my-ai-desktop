@@ -103,7 +103,7 @@ function fakeFeed () {
   }
 }
 
-async function start ({ feed = fakeFeed() } = {}) {
+async function start ({ feed = fakeFeed(), onOpenChange } = {}) {
   const clock = { now: 1_000_000 }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cma-recents-'))
   const prefs = createPrefs({ file: path.join(dir, 'prefs.json'), platform: 'darwin' })
@@ -112,7 +112,7 @@ async function start ({ feed = fakeFeed() } = {}) {
   const opened = []
   const electron = fakeElectron()
   const ipc = fakeIpc()
-  const widget = W.createWidgetController({ store, prefs, feed, getMainWindow: () => null, openBot: (id, url) => opened.push(url ? [id, url] : id), electron, platform: 'darwin', env: {}, clock: () => clock.now })
+  const widget = W.createWidgetController({ store, prefs, feed, getMainWindow: () => null, openBot: (id, url) => opened.push(url ? [id, url] : id), electron, platform: 'darwin', env: {}, clock: () => clock.now, onOpenChange })
   widget.registerIpc(ipc)
   widget.sync()
   await tick()
@@ -490,4 +490,14 @@ test('secondClickAction: morph, open, ignore or not a double-click', () => {
   assert.equal(W.secondClickAction({ ...base, id: 'b' }), null)
   assert.equal(W.secondClickAction({ ...base, last: null }), null)
   assert.equal(W.secondClickAction({ ...base, now: 900 }), null, 'a clock that went back')
+})
+
+test('the island hears which bot is open in the widget (its active row), only on a change', async () => {
+  const seen = []
+  const { ipc, win, feed } = await start({ onOpenChange: (id) => seen.push(id) })
+  ipc.emit('cma-widget:recents', win, { bot_id: ADA, seat_y: 120 })
+  await answer(feed, { status: 'ok', threads: THREADS })
+  ipc.emit('cma-widget:open-thread', win, { bot_id: ADA, thread_id: 't1' })
+  ipc.emit('cma-widget:collapse', win)
+  assert.deepEqual(seen, [ADA, null])
 })

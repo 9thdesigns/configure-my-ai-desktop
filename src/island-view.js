@@ -355,6 +355,7 @@
     const needs = Math.max(0, Math.trunc(Number(next.badge)) || 0)
     bar.setAttribute('aria-label', `${next.bot.name}: ${next.chip.label}${needs ? `, ${needs} ${needs === 1 ? 'needs' : 'need'} you` : ''}`)
     renderBadge(next)
+    renderStack(next)
     renderCard()
   })
 
@@ -405,6 +406,9 @@
   let hovering = false
   let dragging = false
   let pillWidth = 212
+  // The active row widens the compact pill by its own width, so the lead's
+  // name keeps its room (not in a notch wrap: the wings already have it).
+  let stackWiden = 0
   let placed = false
   const focusShown = () => bar.matches(':focus-visible')
 
@@ -412,7 +416,7 @@
   function refresh () {
     const open = shellOpen
     const lifted = (hovering || dragging) && !open
-    widthSpring.setTarget(open ? (openSection === compose ? COMPOSE_WIDTH : OPEN_WIDTH) : pillWidth + (lifted ? HOVER_WIDEN : 0))
+    widthSpring.setTarget(open ? (openSection === compose ? COMPOSE_WIDTH : OPEN_WIDTH) : pillWidth + stackWiden + (lifted ? HOVER_WIDEN : 0))
     growSpring.setTarget(lifted ? HOVER_GROW : 0)
     avatarLift.setTarget(lifted ? 1 : 0)
     grabOpacity.setTarget((hovering || dragging || focusShown()) && !open && layout.draggable !== false ? 1 : 0)
@@ -524,6 +528,52 @@
     // itself after), and shows the working dots, which come with count 0.
     badgeSlot.hidden = false
     jelly.paint(badgeSlot, { count, mode: v.mode })
+  }
+
+  // The active row (island-active.js): the dock's other active faces
+  // tucked behind the lead, most recent first, each with the dock's own
+  // badge (CmaJellyBadge.forBot: the count, "?", "!" or the working dots),
+  // and "+N" for the rest. Faces are kept by bot id, so a face that stays
+  // keeps its badge (and its roll) and a new one buds in.
+  const stackEl = $('[data-role="stack"]')
+  const stackFaces = new Map()
+  function renderStack (v) {
+    const faces = (v && v.stack && Array.isArray(v.stack.faces)) ? v.stack.faces.filter((f) => f && f.id) : []
+    const more = Math.max(0, Math.trunc(Number(v && v.stack && v.stack.more)) || 0)
+    const ids = faces.map((f) => String(f.id))
+    for (const [id, node] of stackFaces) if (!ids.includes(id)) { node.remove(); stackFaces.delete(id) }
+    faces.forEach((f, i) => {
+      const id = String(f.id)
+      let node = stackFaces.get(id)
+      if (!node) {
+        node = el('span', 'stack-face')
+        node.dataset.botId = id
+        node.append(el('span', 'avatar'), el('span', 'stack-badge'))
+        stackFaces.set(id, node)
+      }
+      if (stackEl.children[i] !== node) stackEl.insertBefore(node, stackEl.children[i] || null)
+      avatars.paint(node.firstChild, f)
+      node.dataset.working = f.working ? 'true' : 'false'
+      node.dataset.open = f.open ? 'true' : 'false'
+      const jelly = window.CmaJellyBadge
+      if (jelly && typeof jelly.paint === 'function') jelly.paint(node.lastChild, jelly.forBot(f))
+    })
+    let moreEl = stackEl.querySelector(':scope > .stack-more')
+    if (more > 0) {
+      if (!moreEl) moreEl = el('span', 'stack-more')
+      moreEl.textContent = `+${more}`
+      stackEl.append(moreEl)
+    } else if (moreEl) moreEl.remove()
+    stackEl.hidden = faces.length === 0 && more === 0
+    island.toggleAttribute('data-stacked', !stackEl.hidden)
+    const widen = stackEl.hidden || island.hasAttribute('data-wrap') ? 0 : stackEl.offsetWidth + 2
+    if (widen !== stackWiden) { stackWiden = widen; refresh() }
+    // A screen reader hears who else is active ("Ops: Working…, and Ada, Lin active").
+    if (!stackEl.hidden && v && v.bot) {
+      const names = faces.map((f) => f.name).filter(Boolean)
+      const tail = names.length ? `, and ${names.join(', ')}${more ? ` and ${more} more` : ''} active` : ''
+      bar.setAttribute('aria-label', `${bar.getAttribute('aria-label') || ''}${tail}`)
+    }
   }
 
   // --- Opening and closing -------------------------------------------------
