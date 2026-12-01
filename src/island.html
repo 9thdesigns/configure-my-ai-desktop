@@ -38,8 +38,12 @@
         <header class="compose-row compose-head">
           <span class="avatar compose-avatar" data-role="manager-avatar"></span>
           <span class="compose-name" data-role="manager-name">Manager</span>
+          <button type="button" class="btn-link compose-tasks-btn" data-role="compose-tasks" aria-expanded="false" aria-controls="island-tasks" title="What's running on this workspace">
+            Tasks<span class="compose-tasks-count" data-role="tasks-count" hidden></span>
+          </button>
           <button type="button" class="btn-link compose-open" data-role="compose-open">Open in app</button>
         </header>
+        <div class="compose-row compose-tasks" id="island-tasks" data-role="tasks" aria-label="Running now" hidden></div>
         <div class="compose-row compose-lines" data-role="lines" aria-live="polite"></div>
         <div class="compose-row compose-attach" data-role="attach" aria-live="polite"></div>
         <form class="compose-row composer" data-role="composer" autocomplete="off">

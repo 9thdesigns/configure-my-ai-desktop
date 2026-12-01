@@ -89,11 +89,43 @@ const botView = (bot) => ({ id: bot.id, name: bot.name, avatar_url: bot.avatar_u
 // The calm pill shown when nobody needs the user: the manager's mark and a
 // one-word status. With no widget state yet (signed out, or the first fetch
 // still in flight) it shows the app's initials and says which.
+// What is in progress on the workspace right now (widget-state.js `running`:
+// started on the web or the desktop, by a bot or the manager), newest first.
+const runningTasks = (state) => (Array.isArray(state?.running) ? state.running : [])
+const runningLabel = (n) => `${n} running`
+
+// The composer's Tasks list: one row per in-progress item. `meta` says who
+// is doing it (the bot) or, failing that, what kind of work it is.
+const KIND_LABELS = Object.freeze({
+  composer_run: 'Manager',
+  chat: 'Chat',
+  code_session: 'Code',
+  bot_session: 'Bot chat',
+  bot_task_run: 'Task',
+  upload_batch: 'Upload',
+  paused_ai_job: 'Job',
+})
+function runningView (state) {
+  return runningTasks(state).map((t) => ({
+    id: t.id,
+    title: t.title,
+    meta: t.bot_name || KIND_LABELS[t.kind] || 'Task',
+    openable: Boolean(t.url),
+  }))
+}
+
 function islandIdleView (state, { signedIn = null } = {}) {
   const manager = state?.manager
   const bot = manager
     ? botView(manager)
     : { id: null, name: 'Configure My AI', avatar_url: null, avatar_color: null, avatar_shape: 'rounded' }
+  // Nobody needs the user, but work is in progress somewhere on the
+  // workspace (the web app, the desktop, a bot): the pill says so instead of
+  // "All quiet", in the working look.
+  const tasks = runningTasks(state)
+  if (state && tasks.length && manager?.state?.status !== 'paused') {
+    return { idle: false, mode: 'working', bot, chip: { kind: 'working', label: runningLabel(tasks.length) }, badge: 0, detail: tasks[0].title, pending: null }
+  }
   let label = 'All quiet'
   if (!state) label = signedIn === false ? 'Signed out' : 'Connecting…'
   else if (manager?.state?.status === 'paused') label = 'Paused'
@@ -141,7 +173,11 @@ function leadBot (state, active) {
 function islandView (state, options = {}) {
   const active = activeBots(state, options)
   const bot = leadBot(state, active)
-  const chip = islandChip(bot) || (bot && active.some((f) => f.id === bot.id) ? OPEN_CHIP : null)
+  let chip = islandChip(bot) || (bot && active.some((f) => f.id === bot.id) ? OPEN_CHIP : null)
+  // A bot working while other things run too: the count, so the status
+  // reflects everything in progress, not just the one bot.
+  const tasks = runningTasks(state)
+  if (chip?.kind === 'working' && tasks.length > 1) chip = { kind: 'working', label: runningLabel(tasks.length) }
   if (!bot || !chip) return islandIdleView(state, options)
   return {
     idle: false,
@@ -823,6 +859,8 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       attachments: actions.attachmentsView({ screenshot: attachedShot, file: attachedFile, saved: savedRecording, notice, localTools: localTools() }),
       screenshots: screenshotsAvailable(),
       revealLabel: platform === 'darwin' ? 'Show in Finder' : platform === 'win32' ? 'Show in Explorer' : 'Show in Folder',
+      // The Tasks button beside "Open in app": what is in progress now.
+      running: runningView(store.get()),
       // A question or an approval the island can answer: a way to its card
       // from here, by keyboard as well as by hover.
       waiting: view && !view.idle && view.pending && view.pending.actionable
@@ -837,6 +875,10 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     const payload = composerPayload()
     everySurface((s) => s.send('cma-island:composer', payload))
   }
+
+  // The Manager thread the composer talks in (widget-chat.js keeps the
+  // conversation's url only when it is on our origin), or null.
+  const managerThreadUrl = () => managerConversation?.url || null
 
   async function loadManager () {
     const next = await Promise.resolve(feed?.conversation?.(composer.MANAGER_ID)).catch(() => null)
@@ -1217,7 +1259,21 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       if (!id) return
       if (arrival?.botId === id) clearArrival()
       s.collapse()
-      openBot(id)
+      // The Manager: the thread the island's composer talks in, with its
+      // history (the conversation's url, /manager/threads/:id), so what was
+      // just asked here carries on there. Before the conversation has loaded,
+      // the Manager's own page.
+      openBot(id, id === composer.MANAGER_ID ? managerThreadUrl() : null)
+    })
+
+    // A row in the composer's Tasks list. The page sends only the id; the
+    // url is the validated state's, never the renderer's.
+    on('cma-island:open-task', (s, taskId) => {
+      const task = typeof taskId === 'string' ? runningTasks(store.get()).find((t) => t.id === taskId) : null
+      if (!task) return
+      s.collapse()
+      if (task.url) openBot(task.bot_id || composer.MANAGER_ID, task.url)
+      else openApp()
     })
 
     // Replies: true when the server took it (the island then closes and the
@@ -1308,6 +1364,8 @@ module.exports = {
   islandPlace,
   MAX_MISSED_MOVES,
   islandChip,
+  runningView,
+  runningLabel,
   islandMode,
   MODES,
   previews,

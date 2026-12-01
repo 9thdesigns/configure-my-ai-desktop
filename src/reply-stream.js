@@ -29,7 +29,9 @@
 
 const { validId } = require('./widget-state')
 
-const MAX_REPLY = 4000
+// The island shows the whole reply in a scrolling area (island.css
+// .compose-lines), so this only guards against a runaway stream.
+const MAX_REPLY = 12000
 const MAX_RECONNECTS = 4
 const RECONNECT_MS = [250, 750, 1500, 3000]
 

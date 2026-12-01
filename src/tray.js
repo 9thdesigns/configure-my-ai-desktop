@@ -24,17 +24,29 @@ const { formatCount: needsText } = require('./jelly-badge')
 // bot icon stays beside it and the bot's name lives in the tooltip and menu.
 const TRAY_LABEL = 'Config My AI'
 
+// How many things are in progress on the workspace (widget-state.js
+// `running`: the web app, the desktop, bots, the manager). 0 from an older
+// server.
+const runningCount = (state) => (Array.isArray(state?.running) ? state.running.length : 0)
+
+// "Config My AI · 2" while things need you; "Config My AI · 3 running" while
+// nothing needs you but work is in progress anywhere on the workspace; just
+// the name when all is quiet.
 function trayTitle (state) {
   if (!state) return ''
   const needs = needsText(state.needs_you)
-  return needs ? `${TRAY_LABEL} · ${needs}` : TRAY_LABEL
+  if (needs) return `${TRAY_LABEL} · ${needs}`
+  const running = runningCount(state)
+  return running ? `${TRAY_LABEL} · ${needsText(running)} running` : TRAY_LABEL
 }
 
 function trayTooltip (state) {
   const bot = focusedBot(state)
   if (!bot) return 'Configure My AI'
   const needs = state.needs_you
-  const tail = needs > 0 ? ` — ${needs} need${needs === 1 ? 's' : ''} you` : ''
+  const running = runningCount(state)
+  const tail = (needs > 0 ? ` — ${needs} need${needs === 1 ? 's' : ''} you` : '') +
+    (running > 0 ? ` — ${running} running` : '')
   return `Configure My AI — ${bot.name}: ${stateLabel(bot)}${tail}`
 }
 

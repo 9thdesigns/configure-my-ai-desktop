@@ -770,6 +770,9 @@
     send: $('[data-role="send"]'),
     open: $('[data-role="compose-open"]'),
     actions: $('[data-role="compose-actions"]'),
+    tasks: $('[data-role="compose-tasks"]'),
+    tasksCount: $('[data-role="tasks-count"]'),
+    tasksList: $('[data-role="tasks"]'),
   }
   const COMPOSE_ERRORS = {
     send: 'Couldn’t send that. Try again, or open in app.',
@@ -781,8 +784,53 @@
   let replyId = null
   let revealFrame = 0
   let replyStreamed = false
+  let tasksOpen = false
 
   const line = (className, text) => el('p', className, text)
+
+  // A long reply scrolls inside the lines area (island.css): keep the newest
+  // words in view while it is written, unless the user has scrolled up.
+  function followReply () {
+    const box = composeEls.lines
+    if (!box || box.dataset.pinned === 'false') return
+    box.scrollTop = box.scrollHeight
+  }
+  composeEls.lines.addEventListener('scroll', () => {
+    const box = composeEls.lines
+    box.dataset.pinned = String(box.scrollHeight - box.scrollTop - box.clientHeight < 24)
+  }, { passive: true })
+
+  // --- Tasks: what is in progress on the workspace (composerPayload.running)
+  function setTasksOpen (open) {
+    tasksOpen = open
+    composeEls.tasks.setAttribute('aria-expanded', String(open))
+    composeEls.tasksList.hidden = !open
+    // The list takes the lines' place while it is open.
+    composeEls.lines.hidden = open
+    reportHeight()
+  }
+  function renderTasks (running) {
+    const rows = Array.isArray(running) ? running : []
+    composeEls.tasksCount.hidden = rows.length === 0
+    composeEls.tasksCount.textContent = rows.length ? String(Math.min(rows.length, 99)) : ''
+    composeEls.tasks.setAttribute('aria-label', rows.length ? `Tasks, ${rows.length} running` : 'Tasks, nothing running')
+    if (!rows.length) {
+      composeEls.tasksList.replaceChildren(el('p', 'compose-tasks-empty', 'Nothing is running right now.'))
+      return
+    }
+    composeEls.tasksList.replaceChildren(...rows.map((t) => {
+      const b = el('button', 'compose-task')
+      b.type = 'button'
+      b.disabled = t.openable === false
+      b.title = t.openable === false ? t.title : `Open “${t.title}” in the app`
+      const dot = el('span', 'compose-task-dot')
+      dot.setAttribute('aria-hidden', 'true')
+      b.append(dot, el('span', 'compose-task-title', t.title), el('span', 'compose-task-meta', t.meta))
+      b.addEventListener('click', () => { if (typeof api.openTask === 'function') api.openTask(t.id) })
+      return b
+    }))
+  }
+  composeEls.tasks.addEventListener('click', () => setTasksOpen(!tasksOpen))
 
   function typingDots () {
     const node = el('span', 'compose-typing')
@@ -803,6 +851,7 @@
     const step = () => {
       const n = Math.min(text.length, Math.ceil(((performance.now() - t0) / 1000) * rate))
       node.textContent = text.slice(0, n)
+      followReply()
       reportHeight()
       if (n < text.length) revealFrame = requestAnimationFrame(step)
     }
@@ -851,6 +900,9 @@
     }
     if (cv.error && COMPOSE_ERRORS[cv.error]) nodes.push(line('compose-line is-error', COMPOSE_ERRORS[cv.error]))
     composeEls.lines.replaceChildren(...nodes)
+    if (cv.reply) followReply()
+    else delete composeEls.lines.dataset.pinned
+    renderTasks(cv.running)
     renderAttachments(cv.attachments || {}, cv.revealLabel || 'Show in Folder')
     renderWaiting(cv.waiting)
     updateComposerButtons()
@@ -1177,6 +1229,8 @@
     root.toggleAttribute('data-no-drag', next.draggable === false)
     island.classList.toggle('is-expanded', next.expanded)
     island.classList.toggle('is-composing', next.composing === true)
+    // The Tasks list is for this opening: closing the composer folds it.
+    if (next.composing !== true && tasksOpen) setTasksOpen(false)
     applyPill(next.pill, next.snapped === true)
     if (!placed && next.pill) {
       // The first place: no motion, just there.

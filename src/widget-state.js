@@ -274,6 +274,28 @@ function validList (input, validate, key, max, skip = () => false) {
   return out
 }
 
+// What is in progress on the workspace (the feed's `running`, newest first):
+// started on the web, on the desktop, by a bot or the manager. The island's
+// status and its Tasks list read it. An older server sends none: [].
+//   { id: '<kind>:<record id>', kind, title, url, bot_id, bot_name }
+const MAX_RUNNING = 20
+const MAX_TASK_TITLE = 200
+const KIND = /^[a-z_]{1,32}$/
+const RUNNING_ID = /^[a-z_]{1,32}:[A-Za-z0-9_-]{1,64}$/
+function validRunning (input) {
+  if (!input || typeof input !== 'object') return null
+  const id = typeof input.id === 'string' && RUNNING_ID.test(input.id) ? input.id : null
+  if (!id) return null
+  return {
+    id,
+    kind: typeof input.kind === 'string' && KIND.test(input.kind) ? input.kind : 'task',
+    title: cleanText(input.title, MAX_TASK_TITLE) || 'Working…',
+    url: validAppUrl(input.url),
+    bot_id: validId(input.bot_id),
+    bot_name: cleanText(input.bot_name, MAX_NAME) || null,
+  }
+}
+
 // The page's (or the server's) widget state, made safe — or null when it is
 // not a widget state at all. A state with no workspace is refused: every
 // other field is scoped to one. trusted: it came from our own origin (the
@@ -299,6 +321,7 @@ function widgetStateFrom (input, { trusted = false } = {}) {
     manager,
     seats,
     needs_you: count(input.needs_you),
+    running: validList(input.running, validRunning, 'id', MAX_RUNNING),
     // The focus has to be a bot the state knows about; otherwise the manager
     // (always first, and the default on launch).
     focused_bot_id: focused && known.has(focused) ? focused : (manager ? manager.id : null),

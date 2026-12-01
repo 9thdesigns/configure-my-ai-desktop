@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('cmaIsland', {
   collapse: () => ipcRenderer.send('cma-island:collapse'),
   openInApp: (botId) => ipcRenderer.send('cma-island:open-in-app', botId),
   openApp: () => ipcRenderer.send('cma-island:open-app'),
+  // A row in the composer's Tasks list, by id only (main looks up the url).
+  openTask: (id) => ipcRenderer.send('cma-island:open-task', typeof id === 'string' ? id : ''),
   answer: (payload) => ipcRenderer.invoke('cma-island:answer', payload),
   decide: (payload) => ipcRenderer.invoke('cma-island:decide', payload),
 })

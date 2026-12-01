@@ -15,6 +15,9 @@
 const MANAGER_ID = 'manager'
 const LINES = 2
 const MAX_LINE = 600
+// A reply is shown whole, in a scrolling area (island.css .compose-lines);
+// this only guards the IPC payload against a runaway one.
+const MAX_REPLY = 12000
 const REPLY_POLL_MS = 1500 // while a reply is awaited (and on every cable ping)
 const REPLY_TIMEOUT_MS = 120_000 // then stop polling; "Open in app" still works
 
@@ -73,7 +76,7 @@ function replyTo (sent, conversation) {
   }
   if (at < 0) return null
   const reply = messages.slice(at + 1).find((m) => m && m.role === 'assistant' && m.body)
-  return reply ? { id: reply.id, body: clip(String(reply.body).trim(), 4000) } : null
+  return reply ? { id: reply.id, body: clip(String(reply.body).trim(), MAX_REPLY) } : null
 }
 
 // The message the user just sent, as the conversation the server answered
@@ -94,7 +97,7 @@ function sentIn (conversation, body) {
 // reply may differ) never swaps it for a second reveal.
 function liveReply (live) {
   if (!live || typeof live.body !== 'string' || !live.body) return null
-  return { id: String(live.id || 'live'), body: clip(live.body, 4000), streaming: live.streaming === true }
+  return { id: String(live.id || 'live'), body: clip(live.body, MAX_REPLY), streaming: live.streaming === true }
 }
 
 // What the renderer is sent about the composer.
