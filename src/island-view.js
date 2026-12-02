@@ -773,6 +773,8 @@
     tasks: $('[data-role="compose-tasks"]'),
     tasksCount: $('[data-role="tasks-count"]'),
     tasksList: $('[data-role="tasks"]'),
+    sessionOpen: $('[data-role="session-open"]'),
+    sessionReset: $('[data-role="session-reset"]'),
   }
   const COMPOSE_ERRORS = {
     send: 'Couldn’t send that. Try again, or open in app.',
@@ -785,6 +787,7 @@
   let revealFrame = 0
   let replyStreamed = false
   let tasksOpen = false
+  let sessionTail = null
 
   const line = (className, text) => el('p', className, text)
 
@@ -872,9 +875,14 @@
       avatars.paint(composeEls.avatar, cv.manager)
       composeEls.name.textContent = cv.manager.name || 'Manager'
     }
+    // The session so far, both sides, whole; then what was just sent and its
+    // reply (kept as one element, so a streaming reply grows in place).
     const nodes = []
+    const history = Array.isArray(cv.history) ? cv.history : []
+    for (const m of history) {
+      nodes.push(line(m.role === 'user' ? 'compose-line is-mine' : 'compose-line is-theirs', m.body))
+    }
     if (!cv.sent) {
-      for (const l of Array.isArray(cv.lines) ? cv.lines : []) nodes.push(line('compose-line', l.body))
       replyEl = null
       replyId = null
     } else {
@@ -900,8 +908,13 @@
     }
     if (cv.error && COMPOSE_ERRORS[cv.error]) nodes.push(line('compose-line is-error', COMPOSE_ERRORS[cv.error]))
     composeEls.lines.replaceChildren(...nodes)
-    if (cv.reply) followReply()
-    else delete composeEls.lines.dataset.pinned
+    // Newest at the bottom, in view: whenever the session gains a message
+    // (or is reset) the box goes back to the end; otherwise a reader who
+    // scrolled up stays where they are.
+    const tail = `${history.length}:${history.at(-1)?.id || ''}:${cv.sent ? cv.sent.body.length : ''}`
+    if (tail !== sessionTail) { sessionTail = tail; delete composeEls.lines.dataset.pinned }
+    followReply()
+    composeEls.sessionReset.disabled = cv.fresh === true && !cv.sent
     renderTasks(cv.running)
     renderAttachments(cv.attachments || {}, cv.revealLabel || 'Show in Folder')
     renderWaiting(cv.waiting)
@@ -935,6 +948,13 @@
   // Dictation happens in the app's composer, where the microphone works.
   composeEls.mic.addEventListener('click', () => api.openInApp('manager'))
   composeEls.open.addEventListener('click', () => api.openInApp('manager'))
+  // Under the chat: this session in the app (its whole history), and Reset.
+  composeEls.sessionOpen.addEventListener('click', () => api.openInApp('manager'))
+  composeEls.sessionReset.addEventListener('click', () => {
+    if (typeof api.resetSession !== 'function') return
+    api.resetSession()
+    composeEls.input.focus()
+  })
   // A question or approval waiting on the user: since a click on the bar
   // opens the composer, this is the way to its card without hovering.
   function renderWaiting (w) {

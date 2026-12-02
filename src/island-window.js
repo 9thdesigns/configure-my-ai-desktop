@@ -339,6 +339,9 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   // what the user sent, and whether a reply is on its way. Which island it is
   // open on is that surface's `composing`.
   let managerConversation = null
+  // "New session" in the composer: nothing shown, and the next send starts a
+  // new Manager thread (POST … { new_thread: true }) instead of the latest.
+  let managerFresh = false
   let sent = null
   let awaiting = false
   let composeError = null
@@ -855,7 +858,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
 
   function composerPayload () {
     return {
-      ...composer.composerView({ manager: managerView(), conversation: managerConversation, sent, awaiting, error: composeError, live: liveReply }),
+      ...composer.composerView({ manager: managerView(), conversation: managerConversation, sent, awaiting, error: composeError, live: liveReply, fresh: managerFresh }),
       attachments: actions.attachmentsView({ screenshot: attachedShot, file: attachedFile, saved: savedRecording, notice, localTools: localTools() }),
       screenshots: screenshotsAvailable(),
       revealLabel: platform === 'darwin' ? 'Show in Finder' : platform === 'win32' ? 'Show in Explorer' : 'Show in Folder',
@@ -880,11 +883,30 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   // conversation's url only when it is on our origin), or null.
   const managerThreadUrl = () => managerConversation?.url || null
 
+  // The Manager's latest thread, its newest composer.HISTORY messages.
+  const fetchManager = () => Promise.resolve(feed?.conversation?.(composer.MANAGER_ID, null, { limit: composer.HISTORY })).catch(() => null)
+
   async function loadManager () {
-    const next = await Promise.resolve(feed?.conversation?.(composer.MANAGER_ID)).catch(() => null)
-    if (next) managerConversation = next
+    // After "New session" there is nothing to load until the next send.
+    if (managerFresh) { pushComposer(); return null }
+    const next = await fetchManager()
+    if (next && !managerFresh) managerConversation = next
     pushComposer()
     return next
+  }
+
+  // "New session": drop what the island shows and start the next send in a
+  // new thread. The old thread is untouched (still in the app's lists).
+  function resetManager () {
+    replyStream.stop()
+    stopReplyPoll()
+    managerFresh = true
+    managerConversation = null
+    sent = null
+    awaiting = false
+    liveReply = null
+    composeError = null
+    pushComposer()
   }
 
   // Click on an island (or the shortcut): open into the composer there,
@@ -941,7 +963,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     }
     if (polling) return
     polling = true
-    const next = await Promise.resolve(feed?.conversation?.(composer.MANAGER_ID)).catch(() => null)
+    const next = await fetchManager()
     polling = false
     if (!next || !awaiting) return
     managerConversation = next
@@ -974,7 +996,8 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     composeError = null
     notice = null
     const input = { bot_id: composer.MANAGER_ID, body }
-    const conversation = await Promise.resolve(attachment ? feed?.sendMessage?.(input, { attachment }) : feed?.sendMessage?.(input)).catch(() => null)
+    const options = { ...(attachment ? { attachment } : {}), ...(managerFresh ? { newThread: true } : {}) }
+    const conversation = await Promise.resolve(Object.keys(options).length ? feed?.sendMessage?.(input, options) : feed?.sendMessage?.(input)).catch(() => null)
     if (conversation && conversation.attachment_error) {
       screenShare.discard(composer.MANAGER_ID)
       attachedShot = null
@@ -992,6 +1015,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       attachedShot = null
     }
     attachedFile = null
+    managerFresh = false
     managerConversation = conversation
     sent = composer.sentIn(conversation, body || 'Shared my screen')
     liveReply = null
@@ -1209,6 +1233,9 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
 
     // Enter in the composer: to the Manager (true when the server took it).
     handle('cma-island:send', (s, text) => sendToManager(s, text))
+
+    // "New session" under the chat: the next send starts a new Manager thread.
+    on('cma-island:reset', (s) => { if (s.isComposing()) resetManager() })
 
     // The actions menu: one of a fixed list (island-actions.js).
     handle('cma-island:action', (s, id) => runAction(s, id))

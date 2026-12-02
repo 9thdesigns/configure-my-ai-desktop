@@ -45,10 +45,32 @@ test('the tray has an Island Shortcut submenu, greyed out while the island is hi
   assert.equal(trayMenuTemplate(null, { prefs: { showIsland: false }, platform: 'darwin' }, {}).find((i) => i.id === 'island-shortcut').enabled, false)
 })
 
-test('the open island shows the Manager\'s last two lines, one line each', () => {
-  assert.deepEqual(C.managerLines(CONVO), [{ id: '3', body: 'First, the launch plan is ready.' }, { id: '4', body: 'Second, Ada needs a review.' }])
-  assert.deepEqual(C.managerLines(null), [])
-  assert.equal(C.managerLines({ messages: [msg('9', 'assistant', 'x'.repeat(5000))] })[0].body.length, 600)
+test('the open island shows the session: both sides, whole, line breaks kept', () => {
+  assert.deepEqual(C.sessionMessages(CONVO), [
+    { id: '1', role: 'assistant', body: 'Morning. Three things today.' },
+    { id: '2', role: 'user', body: 'Go on' },
+    { id: '3', role: 'assistant', body: 'First, the launch plan\nis ready.' },
+    { id: '4', role: 'assistant', body: 'Second, Ada needs a review.' },
+  ])
+  assert.deepEqual(C.sessionMessages(null), [])
+  // A long message is not cut at a line or two: whole up to MAX_REPLY.
+  assert.equal(C.sessionMessages({ messages: [msg('9', 'assistant', 'x'.repeat(5000))] })[0].body.length, 5000)
+  assert.equal(C.sessionMessages({ messages: [msg('9', 'assistant', 'x'.repeat(C.MAX_REPLY + 50))] })[0].body.length, C.MAX_REPLY)
+  // The newest HISTORY of a long session.
+  const long = { messages: Array.from({ length: C.HISTORY + 5 }, (_, i) => msg(String(i), i % 2 ? 'user' : 'assistant', `m${i}`)) }
+  const shown = C.sessionMessages(long)
+  assert.equal(shown.length, C.HISTORY)
+  assert.equal(shown.at(-1).id, String(C.HISTORY + 4))
+  // System rows are not chat.
+  assert.deepEqual(C.sessionMessages({ messages: [msg('s', 'system', 'tool ran')] }), [])
+})
+
+test('while something is sent, the history stops before it (the sent text and reply are drawn on their own)', () => {
+  const sentConvo = { messages: [...CONVO.messages, msg('5', 'user', 'Show me the plan'), msg('6', 'assistant', 'Here it is.')] }
+  const sent = C.sentIn(sentConvo, 'Show me the plan')
+  assert.deepEqual(C.sessionMessages(sentConvo, sent).map((m) => m.id), ['1', '2', '3', '4'])
+  // Not on the server yet: everything is history.
+  assert.equal(C.sessionMessages(CONVO, { id: null, body: 'Not there' }).length, 4)
 })
 
 test('the reply is the first Manager message after what was sent', () => {
@@ -63,13 +85,19 @@ test('the reply is the first Manager message after what was sent', () => {
   assert.equal(C.replyTo(null, replied), null)
 })
 
-test('the composer view: lines before sending; the sent text, then the reply or the dots', () => {
+test('the composer view: the session before sending; the sent text, then the reply or the dots', () => {
   const before = C.composerView({ manager: null, conversation: CONVO })
   assert.equal(before.manager.name, 'Manager')
-  assert.equal(before.lines.length, 2)
+  assert.equal(before.history.length, 4)
   assert.equal(before.sent, null)
+  assert.equal(before.fresh, false)
   const waiting = C.composerView({ conversation: CONVO, sent: { id: 'x', body: 'Hi' }, awaiting: true })
   assert.deepEqual([waiting.sent, waiting.awaiting, waiting.reply], [{ body: 'Hi' }, true, null])
+  // What was sent keeps its line breaks.
+  assert.equal(C.composerView({ conversation: CONVO, sent: { id: 'x', body: 'one\ntwo' } }).sent.body, 'one\ntwo')
+  // After Reset: nothing shown until the next send.
+  const fresh = C.composerView({ conversation: CONVO, fresh: true })
+  assert.deepEqual([fresh.history, fresh.fresh], [[], true])
   assert.equal(C.composerView({ conversation: CONVO, error: 'evil' }).error, null)
   assert.equal(C.composerView({ conversation: CONVO, error: 'timeout' }).error, 'timeout')
 })
@@ -143,17 +171,21 @@ function fakeFeed ({ replyAfter = 2, failSend = false } = {}) {
   let pending = null
   const feed = {
     sends: [],
+    sendOptions: [],
+    limits: [],
     isSignedIn: () => true,
-    async conversation (id) {
+    async conversation (id, _conversationId = null, { limit } = {}) {
       assert.equal(id, 'manager')
+      feed.limits.push(limit)
       if (pending && ++polls >= replyAfter) {
         messages = [...messages, msg(`r${messages.length}`, 'assistant', `Reply to: ${pending}`)]
         pending = null
       }
       return { bot_id: 'manager', messages, pending: null }
     },
-    async sendMessage (input) {
+    async sendMessage (input, options) {
       feed.sends.push(input)
+      feed.sendOptions.push(options)
       if (failSend) return null
       messages = [...messages, msg(`u${messages.length}`, 'user', input.body)]
       pending = input.body
@@ -180,15 +212,33 @@ async function start (t, { feed = fakeFeed(), electron = fakeElectron(), prefs =
   return { island, ipc, win, feed, electron, prefs, layout: () => last('cma-island:layout'), composer: () => last('cma-island:composer') }
 }
 
-test('a click opens the composer, focused, with the Manager\'s last two lines', async (t) => {
-  const { ipc, win, layout, composer } = await start(t)
+test('a click opens the composer, focused, with the session so far', async (t) => {
+  const { ipc, win, layout, composer, feed } = await start(t)
   ipc.emit('cma-island:compose', win)
   await flush()
   assert.deepEqual([layout().expanded, layout().composing, layout().focused], [true, true, true])
   assert.equal(win.focusable, true)
   assert.equal(win.focused, true)
-  assert.deepEqual(composer().lines.map((l) => l.id), ['3', '4'])
+  assert.deepEqual(composer().history.map((l) => l.id), ['1', '2', '3', '4'])
   assert.equal(composer().manager.id, 'manager')
+  assert.equal(feed.limits.at(-1), C.HISTORY, 'fetches the newest HISTORY messages, not the dock\'s 20')
+})
+
+test('Reset: the island empties, and the next send starts a new thread', async (t) => {
+  const { ipc, win, feed, composer } = await start(t)
+  ipc.emit('cma-island:compose', win)
+  await flush()
+  ipc.emit('cma-island:reset', win)
+  await flush()
+  assert.deepEqual([composer().history, composer().fresh, composer().sent], [[], true, null])
+  // Closing and opening again keeps it empty: nothing to load until a send.
+  ipc.emit('cma-island:compose', win)
+  await flush()
+  assert.deepEqual(composer().history, [])
+  assert.equal(await ipc.emit('cma-island:send', win, 'Start over'), true)
+  assert.deepEqual(feed.sends.at(-1), { bot_id: 'manager', body: 'Start over' })
+  assert.deepEqual(feed.sendOptions.at(-1), { newThread: true })
+  assert.equal(composer().fresh, false)
 })
 
 test('Enter sends to the Manager over the widget route; the reply is polled for and lands in place', async (t) => {

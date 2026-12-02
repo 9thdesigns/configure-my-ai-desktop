@@ -22,6 +22,21 @@ test('paths are built from validated ids', () => {
   assert.equal(C.messagesPath(22), '/desktop/widget/bots/22/messages?limit=20')
   assert.equal(C.botPath('22', 'answer'), '/desktop/widget/bots/22/answer')
   assert.equal(C.messagesPath('../x'), null)
+  // The island asks for more of the session; the server's ceiling is 50.
+  assert.equal(C.messagesPath('manager', null, 30), '/desktop/widget/bots/manager/messages?limit=30')
+  assert.equal(C.messagesPath('manager', null, 500), '/desktop/widget/bots/manager/messages?limit=50')
+  assert.equal(C.messagesPath('manager', null, 'x'), '/desktop/widget/bots/manager/messages?limit=20')
+})
+
+test('newThread (the island\'s Reset) asks for a new thread, unless a conversation is pinned', () => {
+  assert.deepEqual(C.composeFrom({ bot_id: 'manager', body: 'Start over' }, { newThread: true }).body, { body: 'Start over', new_thread: true })
+  assert.deepEqual(C.composeFrom({ bot_id: 'manager', body: 'Hi' }).body, { body: 'Hi' })
+  assert.equal(C.composeFrom({ bot_id: 'manager', body: 'Hi' }, { newThread: true, conversationId: 'abc' }).body.new_thread, undefined)
+})
+
+test('a long message is kept whole up to 12,000 characters', () => {
+  const c = C.conversationFrom({ bot_id: 'manager', messages: [{ id: 1, role: 'assistant', body: 'x'.repeat(10000) }] }, 'manager')
+  assert.equal(c.messages[0].body.length, 10000)
 })
 
 test('a conversation is rebuilt: messages cleaned, roles known, pending options de-duplicated', () => {

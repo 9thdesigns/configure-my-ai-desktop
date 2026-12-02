@@ -46,6 +46,11 @@
         <div class="compose-row compose-tasks" id="island-tasks" data-role="tasks" aria-label="Running now" hidden></div>
         <div class="compose-row compose-lines" data-role="lines" aria-live="polite"></div>
         <div class="compose-row compose-attach" data-role="attach" aria-live="polite"></div>
+        <nav class="compose-row compose-session" data-role="session" aria-label="This session">
+          <button type="button" class="compose-session-link" data-role="session-open" title="Open this session in the app, with its whole history">Open session</button>
+          <span class="compose-session-sep" aria-hidden="true">·</span>
+          <button type="button" class="compose-session-link" data-role="session-reset" title="Start a new session with the Manager">Reset</button>
+        </nav>
         <form class="compose-row composer" data-role="composer" autocomplete="off">
           <div class="composer-pill">
             <button type="button" class="composer-btn" data-role="compose-actions" aria-label="Actions" aria-haspopup="menu" aria-expanded="false" aria-controls="island-menu" title="Screenshot, record, attach…">
