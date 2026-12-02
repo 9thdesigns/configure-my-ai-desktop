@@ -190,25 +190,31 @@ pageTest('reduced motion: no animation at all; the glyph changes in place', asyn
   assert.equal(await page.evaluate(() => document.querySelectorAll('.dock-bot')[1].querySelector('.jelly').hasAttribute('data-empty')), true, 'gone at once')
 }, { reducedMotion: 'reduce' })
 
-pageTest('working: a 28×14 pill under the face, three 6px dots hopping 960ms, 130ms apart; paused while the page is hidden', async (page) => {
-  await dock(page, [bot(0), bot(1, { mood: 'working' })])
-  const d = await page.evaluate(() => {
-    const seat = document.querySelectorAll('.dock-bot')[1]
-    const pill = seat.querySelector('.jelly-dots')
-    const face = seat.querySelector('.avatar').getBoundingClientRect()
-    const r = pill.getBoundingClientRect()
-    const dots = [...pill.querySelectorAll('.jelly-dot')].map((x) => { const s = getComputedStyle(x); const b = x.getBoundingClientRect(); return { w: b.width, h: b.height, name: s.animationName, dur: s.animationDuration, delay: s.animationDelay, state: s.animationPlayState } })
-    return { w: r.width, h: r.height, centred: Math.abs((r.left + r.right) / 2 - (face.left + face.right) / 2) < 0.5, under: r.bottom > face.bottom, pillHidden: getComputedStyle(seat.querySelector('.jelly-pill')).display, dots }
-  })
-  assert.deepEqual([d.w, d.h], [28, 14])
-  assert.ok(d.centred && d.under, 'centred under the face')
-  assert.equal(d.pillHidden, 'none', 'no count badge while working')
-  assert.deepEqual(d.dots.map((x) => [x.w, x.h, x.name, x.dur, x.delay, x.state]), [[6, 6, 'jelly-hop', '0.96s', '0s', 'running'], [6, 6, 'jelly-hop', '0.96s', '0.13s', 'running'], [6, 6, 'jelly-hop', '0.96s', '0.26s', 'running']])
-  await page.evaluate(() => document.documentElement.setAttribute('data-cfa-paused', ''))
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.jelly-dot')).animationPlayState), 'paused')
+// Working, as in the island: no dots under the face; a bot's face rocks and
+// hops with the blue ring (widget-tokens.css), the Manager's stays calm.
+const seatLook = (page, i) => page.evaluate((i) => {
+  const seat = document.querySelectorAll('.dock-bot')[i]
+  return {
+    dots: getComputedStyle(seat.querySelector('.jelly-dots')).display,
+    pill: getComputedStyle(seat.querySelector('.jelly-pill')).display,
+    face: getComputedStyle(seat.querySelector('.avatar')).animationName,
+    beat: getComputedStyle(seat.querySelector('.avatar')).animationDuration,
+  }
+}, i)
+
+pageTest('working: no dots under the face; a bot at work rocks and hops, the Manager stays calm', async (page) => {
+  await dock(page, [bot(0, { mood: 'working' }), bot(1, { mood: 'working' }), bot(2, { mood: 'working', paused: true })])
+  const working = await seatLook(page, 1)
+  assert.equal(working.dots, 'none', 'no three dots')
+  assert.equal(working.pill, 'none', 'no count badge while working')
+  assert.match(working.face, /working-ring.*working-rock/)
+  assert.match(working.beat, /0\.65s/, "the CFA face's working beat")
+  assert.equal((await seatLook(page, 0)).face, 'none', 'the Manager is calm')
+  assert.equal((await seatLook(page, 0)).dots, 'none')
+  assert.equal((await seatLook(page, 2)).face, 'none', 'a paused bot is still')
 })
 
-pageTest('reduced motion: the working dots stand still', async (page) => {
+pageTest('reduced motion: a working face stands still', async (page) => {
   await dock(page, [bot(0), bot(1, { mood: 'working' })])
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.jelly-dot')).animationName), 'none')
+  assert.equal((await seatLook(page, 1)).face, 'none')
 }, { reducedMotion: 'reduce' })
