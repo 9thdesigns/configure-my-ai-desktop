@@ -114,6 +114,22 @@
   --dur-thinking: 1.8s;        /* the working glow's breath */
   --dur-pulse: 1s;             /* the recording dot */
   --dur-rim-pulse: 1.8s;       /* the rim light breathing while a bot works */
+  --dur-working-beat: 650ms;   /* a working face's rock-and-hop (cfa-avatar's working) */
+}
+
+/* A bot at work, the same in the dock and the island: a face without CFA
+   states (a picture, initials) rocks ±4° and hops on the CFA face's own
+   working beat, with the blue ring breathing round it. CFA faces do this
+   themselves, from the server's `working` state. */
+@keyframes working-rock {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  25% { transform: rotate(-4deg) translateY(-1.5px); }
+  50% { transform: rotate(0deg) translateY(0); }
+  75% { transform: rotate(4deg) translateY(-1.5px); }
+}
+@keyframes working-ring {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(47, 111, 235, 0); }
+  50% { box-shadow: 0 0 0 3px rgba(47, 111, 235, 0.45); }
 }
 
 @media (prefers-color-scheme: dark) {

@@ -166,16 +166,18 @@ pageTest('the jelly badge (jelly-badge.js) paints the island\'s count on the ava
   assert.ok(await page.evaluate(() => document.querySelector('[data-role="badge"] .jelly').getAnimations({ subtree: true }).length > 0), 'the out animation is playing')
 })
 
-pageTest('working: no three dots over the face; the face itself works, as in the chat', async (page) => {
+pageTest('working: no three dots; a bot at work rocks and hops, the Manager stays calm', async (page) => {
+  const faceAnimation = () => page.locator('[data-role="avatar"]').evaluate((n) => getComputedStyle(n).animationName)
+  // The Manager, with work running elsewhere on the workspace.
   await show(page, VIEWS.working)
   assert.equal(await page.locator('[data-role="badge"]').evaluate((n) => n.hidden), false)
   assert.equal(await page.locator('[data-role="badge"] .jelly').evaluate((n) => n.hasAttribute('data-working')), true)
-  // The dots are the dock's; in the island they are gone.
+  assert.equal(await page.locator('[data-role="badge"] .jelly-dots').evaluate((n) => getComputedStyle(n).display), 'none', 'no three dots')
+  assert.equal(await faceAnimation(), 'none', "the Manager's face is calm")
+  // A bot at work (initials, no CFA states): the shared working beat.
+  await show(page, { ...VIEWS.working, bot: { ...BOT, id: 'bot-7', name: 'Ops' } })
+  assert.match(await faceAnimation(), /working-ring.*working-rock/)
   assert.equal(await page.locator('[data-role="badge"] .jelly-dots').evaluate((n) => getComputedStyle(n).display), 'none')
-  // A face without CFA states (a picture, initials) rocks and hops on the
-  // working beat, with the blue ring.
-  const names = await page.locator('[data-role="avatar"]').evaluate((n) => n.dataset.mode === 'cfa' ? null : getComputedStyle(n).animationName)
-  if (names !== null) assert.match(names, /working-rock/)
 })
 
 pageTest('reduced motion: nothing to count empties the badge at once', async (page) => {

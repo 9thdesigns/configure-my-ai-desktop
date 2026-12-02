@@ -346,6 +346,9 @@
     view = next
     island.dataset.mode = mode
     island.dataset.chip = next.chip.kind
+    // The Manager's face stays calm while work runs elsewhere (island.css):
+    // only a bot doing the work gets the working beat.
+    island.toggleAttribute('data-manager', next.bot?.id === 'manager')
     island.classList.toggle('is-idle', next.idle === true)
     paintAvatar(next.bot)
     nameEl.textContent = next.bot.name

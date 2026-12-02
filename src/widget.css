@@ -400,6 +400,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .picker-item .avatar { --cfa-size: var(--dock-face); }
 /* The face shows "working" itself: no glow ring on top of it. */
 .dock-bot[data-mood="working"] .avatar[data-mode="cfa"] { animation: none; }
+/* A bot at work, as in the island (island.css): no three dots under the
+   face; a picture or initials rocks and hops with the blue ring
+   (widget-tokens.css), and a CFA face is in its own `working` state. The
+   Manager's seat stays calm. Reduced motion: still (the rule below). */
+.dock-bot .jelly[data-working] .jelly-dots { display: none; }
+.dock-bot[data-mood="working"]:not([data-bot-id="manager"]):not([data-paused]) .avatar:not([data-mode="cfa"]) {
+  animation: working-ring var(--dur-thinking) ease-in-out infinite, working-rock var(--dur-working-beat) ease-in-out infinite;
+}
 .dock-bot[data-paused] .avatar[data-mode="cfa"] * { animation-play-state: paused !important; }
 
 /* The popover ------------------------------------------------------------ */
