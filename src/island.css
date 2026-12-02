@@ -245,6 +245,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :root[data-motion="reduce"] .avatar[data-mode="cfa"] * { animation: none !important; transition: none !important; }
 .island[data-chip="working"] .avatar[data-mode="cfa"] { animation: none; }
 
+/* Working, in the island: no three dots over the face (the jelly badge's
+   working pill). The face itself works instead, as it does in the chat: a
+   CFA face takes the web's own `working` state (island-window.js sets it),
+   and a picture or initials gets the same rock-and-hop beat (cfa-avatar's
+   working: ±4° on .65s, a small hop) with the blue ring. */
+.island .jelly[data-working] .jelly-dots { display: none; }
+.island[data-chip="working"] .avatar:not([data-mode="cfa"]),
+.stack-face[data-working="true"] > .avatar:not([data-mode="cfa"]) {
+  animation: thinking var(--dur-thinking) ease-in-out infinite, working-rock 650ms ease-in-out infinite;
+}
+@keyframes working-rock {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  25% { transform: rotate(-4deg) translateY(-1.5px); }
+  50% { transform: rotate(0deg) translateY(0); }
+  75% { transform: rotate(4deg) translateY(-1.5px); }
+}
+
 @keyframes thinking {
   0%, 100% { box-shadow: 0 0 0 0 rgba(47, 111, 235, 0); }
   50% { box-shadow: 0 0 0 3px rgba(47, 111, 235, 0.45); }
