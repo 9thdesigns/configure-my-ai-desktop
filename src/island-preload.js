@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('cmaIsland', {
   activate: () => ipcRenderer.send('cma-island:activate'),
   compose: () => ipcRenderer.send('cma-island:compose'),
   send: (text) => ipcRenderer.invoke('cma-island:send', typeof text === 'string' ? text : ''),
+  // "New session" under the chat: the next send starts a new Manager thread.
+  resetSession: () => ipcRenderer.send('cma-island:reset'),
   action: (id) => ipcRenderer.invoke('cma-island:action', typeof id === 'string' ? id : ''),
   stopRecording: () => ipcRenderer.send('cma-island:stop-recording'),
   attachment: (op, what) => ipcRenderer.send('cma-island:attachment', { op: String(op), what: String(what) }),

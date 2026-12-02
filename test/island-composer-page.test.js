@@ -23,7 +23,7 @@ function stubBridge () {
   const on = (name) => (fn) => { cma[name] = fn }
   const call = (name) => (...args) => { cma.calls.push([name, ...args]) }
   window.cmaIsland = {
-    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight'].map((n) => [n, call(n)])),
+    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight', 'resetSession'].map((n) => [n, call(n)])),
     onView: on('view'),
     onLayout: on('layout'),
     onAvatarCss: on('css'),
@@ -39,7 +39,7 @@ const VIEW = { idle: true, mode: 'idle', bot: { id: 'manager', name: 'Max', avat
 const PILL = { centre: 260, width: 212, height: 32, edge: 'top', wrap: false, notchWidth: 0, screenX: 900 }
 const CLOSED = { expanded: false, focused: false, composing: false, draggable: true, dragging: false, snapped: false, pill: PILL }
 const OPEN = { ...CLOSED, expanded: true, focused: true, composing: true }
-const COMPOSER = { manager: { id: 'manager', name: 'Max', avatar_color: '#231d1b', avatar_shape: 'circle' }, lines: [{ id: '3', body: 'The launch plan is ready.' }, { id: '4', body: 'Ada needs a review.' }], sent: null, awaiting: false, reply: null, error: null }
+const COMPOSER = { manager: { id: 'manager', name: 'Max', avatar_color: '#231d1b', avatar_shape: 'circle' }, history: [{ id: '3', role: 'assistant', body: 'The launch plan is ready.' }, { id: '4', role: 'assistant', body: 'Ada needs a review.' }], sent: null, awaiting: false, reply: null, error: null, fresh: false }
 
 let browser = null
 let launchError = null
@@ -83,7 +83,8 @@ pageTest('open: 440 wide, 24px corners, 18px shoulders and the open shadow; rows
   await open(page)
   // Before 90ms no row has started.
   await page.clock.runFor(80)
-  assert.deepEqual(await rowOpacity(page), [0, 0, 0])
+  // Header, the session, "Open session · Reset", the composer.
+  assert.deepEqual(await rowOpacity(page), [0, 0, 0, 0])
   // Row one at 90ms, row two at 130ms, row three at 170ms.
   await page.clock.runFor(30)
   let o = await rowOpacity(page)
@@ -94,7 +95,7 @@ pageTest('open: 440 wide, 24px corners, 18px shoulders and the open shadow; rows
   const blurring = await page.locator('[data-role="compose"] > :first-child').evaluate((n) => n.style.filter)
   assert.match(blurring, /^blur\(/, 'blur clearing as it comes in')
   await page.clock.runFor(1500)
-  assert.deepEqual(await rowOpacity(page), [1, 1, 1])
+  assert.deepEqual(await rowOpacity(page), [1, 1, 1, 1])
   const b = await box(page, '#island')
   assert.equal(Math.round(b.width), 440)
   assert.equal(await cs(page, '.island-clip', 'borderBottomLeftRadius'), '24px')
@@ -123,7 +124,43 @@ pageTest('the composer: a 32px pill, 13px text; the mic at the trailing edge, a 
   const hit = await page.locator('[data-role="send"]').evaluate((el) => { const b = getComputedStyle(el, '::before'); return [parseFloat(b.width), parseFloat(b.height)] })
   assert.deepEqual(hit, [28, 28], 'a 28px hit target around the 24px disc')
   assert.ok(pill.x + pill.width - (send.x + send.width) < 10, 'send at the trailing edge')
-  assert.equal(await page.locator('.compose-line').count(), 2, "the Manager's last two lines")
+  assert.equal(await page.locator('.compose-line').count(), 2, 'the session so far')
+})
+
+pageTest('the whole session, unclamped and scrollable; "Open session · Reset" between it and the composer', async (page) => {
+  const long = 'A long answer.\n'.repeat(40).trim()
+  const history = [
+    { id: '1', role: 'user', body: 'What changed this week?' },
+    { id: '2', role: 'assistant', body: long },
+    { id: '3', role: 'user', body: 'And the island?' },
+    { id: '4', role: 'assistant', body: 'It shows the whole session now.' },
+  ]
+  await open(page, { ...COMPOSER, history })
+  await page.clock.runFor(1500)
+  assert.equal(await page.locator('.compose-line.is-mine').count(), 2, 'your messages')
+  assert.equal(await page.locator('.compose-line.is-theirs').count(), 2, "the Manager's")
+  // Whole, line breaks kept: nothing clamped to a line or two.
+  assert.equal(await page.locator('.compose-line.is-theirs').first().textContent(), long)
+  const full = await page.locator('.compose-line.is-theirs').first().evaluate((el) => el.scrollHeight <= el.clientHeight + 1)
+  assert.equal(full, true, 'the long answer is not cut off')
+  // The session scrolls inside its box, newest in view.
+  const lines = page.locator('[data-role="lines"]')
+  const [scrollHeight, clientHeight, scrollTop] = await lines.evaluate((el) => [el.scrollHeight, el.clientHeight, el.scrollTop])
+  assert.ok(scrollHeight > clientHeight, 'taller than its box, so it scrolls')
+  assert.ok(scrollHeight - scrollTop - clientHeight < 2, 'scrolled to the newest message')
+  // The row sits under the chat and above the composer, in small text.
+  const row = await box(page, '[data-role="session"]')
+  assert.ok(row.y >= (await box(page, '[data-role="lines"]')).y + clientHeight - 1, 'below the chat')
+  assert.ok(row.y + row.height <= (await box(page, '.composer-pill')).y, 'above the composer')
+  assert.equal(await cs(page, '[data-role="session-open"]', 'fontSize'), '11px')
+  await page.locator('[data-role="session-open"]').evaluate((el) => el.click())
+  assert.deepEqual(await calls(page, 'openInApp'), [['openInApp', 'manager']])
+  await page.locator('[data-role="session-reset"]').evaluate((el) => el.click())
+  assert.deepEqual(await calls(page, 'resetSession'), [['resetSession']])
+  // After Reset main sends an empty, fresh session: Reset waits for a send.
+  await page.evaluate((c) => window.__cma.composer({ ...c, history: [], fresh: true }), COMPOSER)
+  assert.equal(await page.locator('.compose-line').count(), 0)
+  assert.equal(await page.locator('[data-role="session-reset"]').isDisabled(), true)
 })
 
 pageTest('Enter sends; the dots while the reply comes; a reply that arrives whole comes in as if typed', async (page) => {
@@ -233,7 +270,7 @@ pageTest('closed and opened again before the content has gone: it comes back, vi
   await page.clock.runFor(100)
   await open(page)
   await page.clock.runFor(2000)
-  assert.deepEqual(await rowOpacity(page), [1, 1, 1])
+  assert.deepEqual(await rowOpacity(page), [1, 1, 1, 1])
   assert.equal(Math.round((await box(page, '#island')).width), 440)
 })
 

@@ -36,7 +36,11 @@ const { validId, cleanText, validAppUrl, validOptions, botById, stateLabel } = r
 const { isAppAssetUrl } = require('./url-policy')
 
 const MESSAGE_LIMIT = 20
-const MAX_BODY = 8000
+// The server's ceiling for ?limit= (Desktop::WidgetConversation::MAX_LIMIT).
+const MAX_MESSAGE_LIMIT = 50
+// A message is kept whole up to this (the island shows replies whole, up to
+// island-composer.js MAX_REPLY); beyond it, a runaway, it is cut.
+const MAX_BODY = 12000
 const MAX_PROMPT = 1000
 const MAX_OPTIONS = 8
 const MAX_COMPOSE = 10_000
@@ -52,11 +56,12 @@ function botPath (botId, leaf) {
   return id ? `/desktop/widget/bots/${encodeURIComponent(id)}/${leaf}` : null
 }
 
-function messagesPath (botId, conversationId = null) {
+function messagesPath (botId, conversationId = null, limit = MESSAGE_LIMIT) {
   const path = botPath(botId, 'messages')
   if (!path) return null
   const pinned = validId(conversationId)
-  return `${path}?limit=${MESSAGE_LIMIT}${pinned ? `&conversation_id=${encodeURIComponent(pinned)}` : ''}`
+  const n = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), MAX_MESSAGE_LIMIT) : MESSAGE_LIMIT
+  return `${path}?limit=${n}${pinned ? `&conversation_id=${encodeURIComponent(pinned)}` : ''}`
 }
 
 // A write's body, pinned to a conversation when there is one.
@@ -151,16 +156,19 @@ function conversationFrom (input, expectedBotId) {
 // else, since a compromised renderer is still untrusted input to main.
 // `attachment` never comes from the renderer: it is the screenshot main is
 // holding for this bot (screen-share.js attachmentPayload), and with one the
-// text may be empty ("here's my screen").
-function composeFrom (input, { attachment = null, conversationId = null } = {}) {
+// text may be empty ("here's my screen"). `newThread` (the island's "New
+// session", Manager only) asks the server for a new thread instead of the
+// latest; a pinned conversation wins over it.
+function composeFrom (input, { attachment = null, conversationId = null, newThread = false } = {}) {
   if (!input || typeof input !== 'object') return null
   const botId = validId(input.bot_id)
   const body = cleanBody(input.body, MAX_COMPOSE)
   if (!botId || (!body && !attachment)) return null
+  const fresh = newThread === true && !validId(conversationId) ? { new_thread: true } : {}
   return {
     botId,
     path: botPath(botId, 'messages'),
-    body: pinTo(attachment ? { body, attachments: [attachment] } : { body }, conversationId),
+    body: pinTo(attachment ? { body, attachments: [attachment], ...fresh } : { body, ...fresh }, conversationId),
     // An upload of a few MB needs longer than a text reply.
     ...(attachment ? { timeoutMs: ATTACHMENT_TIMEOUT_MS } : {}),
   }

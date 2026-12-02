@@ -238,8 +238,8 @@ function createWidgetFeed ({ store, request, stream = null, onStream = () => {},
       return send('PATCH', WIDGET_PATH, { enabled: Boolean(enabled) })
     },
 
-    async conversation (botId, conversationId = null) {
-      const path = messagesPath(botId, conversationId)
+    async conversation (botId, conversationId = null, { limit } = {}) {
+      const path = messagesPath(botId, conversationId, limit)
       if (!path) return null
       const res = await request({ method: 'GET', path })
       return res.status === 200 ? conversationFrom(res.json, botId) : null
