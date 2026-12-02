@@ -250,14 +250,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
    face, as in the chat: a CFA face is in the server's own `working` state,
    and a picture or initials gets the same rock-and-hop beat (cfa-avatar's
    working: ±4° on .65s, a small hop) with the blue ring. The Manager's face
-   stays calm while work runs elsewhere on the workspace. */
+   works too while anything runs on the workspace (the task count is up):
+   island-window.js puts a CFA face in `working`, and a picture or initials
+   gets the beat here. */
 .island .jelly[data-working] .jelly-dots { display: none; }
-.island[data-chip="working"]:not([data-manager]) .avatar:not([data-mode="cfa"]),
+.island[data-chip="working"] .avatar-wrap .avatar:not([data-mode="cfa"]),
 .stack-face[data-working="true"]:not([data-bot-id="manager"]) > .avatar:not([data-mode="cfa"]) {
   animation: working-ring var(--dur-thinking) ease-in-out infinite, working-rock var(--dur-working-beat) ease-in-out infinite;
 }
 .stack-face[data-bot-id="manager"] > .avatar:not([data-mode="cfa"]) { animation: none; }
-.island[data-chip="working"][data-manager] .avatar-wrap .avatar { animation: none; }
 
 @keyframes thinking {
   0%, 100% { box-shadow: 0 0 0 0 rgba(47, 111, 235, 0); }

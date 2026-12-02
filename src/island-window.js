@@ -94,6 +94,16 @@ const botView = (bot) => ({ id: bot.id, name: bot.name, avatar_url: bot.avatar_u
 const runningTasks = (state) => (Array.isArray(state?.running) ? state.running : [])
 const runningLabel = (n) => `${n} running`
 
+// While work is in progress the Manager's face works, as faces do in the
+// chat: the CFA face's own `working` state (rocking, hopping), unless the
+// server already has it in a livelier one. Pictures and initials have no
+// states; island.css gives them the same beat (widget-tokens.css).
+const QUIET_FACES = new Set([undefined, null, '', 'idle', 'sleeping', 'done'])
+function workingFace (bot) {
+  if (!bot?.avatar || !QUIET_FACES.has(bot.avatar.state)) return bot
+  return { ...bot, avatar: { ...bot.avatar, state: 'working' } }
+}
+
 // The composer's Tasks list: one row per in-progress item. `meta` says who
 // is doing it (the bot) or, failing that, what kind of work it is.
 const KIND_LABELS = Object.freeze({
@@ -124,7 +134,7 @@ function islandIdleView (state, { signedIn = null } = {}) {
   // "All quiet", in the working look.
   const tasks = runningTasks(state)
   if (state && tasks.length && manager?.state?.status !== 'paused') {
-    return { idle: false, mode: 'working', bot, chip: { kind: 'working', label: runningLabel(tasks.length) }, badge: 0, detail: tasks[0].title, pending: null }
+    return { idle: false, mode: 'working', bot: workingFace(bot), chip: { kind: 'working', label: runningLabel(tasks.length) }, badge: 0, detail: tasks[0].title, pending: null }
   }
   let label = 'All quiet'
   if (!state) label = signedIn === false ? 'Signed out' : 'Connecting…'
@@ -1393,6 +1403,7 @@ module.exports = {
   islandChip,
   runningView,
   runningLabel,
+  workingFace,
   islandMode,
   MODES,
   previews,

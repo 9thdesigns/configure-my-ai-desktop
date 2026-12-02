@@ -42,6 +42,20 @@ test('idle but work in progress: the status says how much, in the working look',
   assert.deepEqual(view.chip, { kind: 'working', label: '2 running' })
   assert.equal(view.bot.id, 'manager')
   assert.equal(view.detail, RUN.title)
+  // The Manager's face works while the task count is up.
+  if (view.bot.avatar) assert.equal(view.bot.avatar.state, 'working')
+  if (quietView.bot.avatar) assert.notEqual(quietView.bot.avatar.state, 'working')
+})
+
+test('the working face: a quiet CFA face takes `working`; a livelier one, or no face, is left alone', () => {
+  const bot = { id: 'manager', name: 'Max', avatar: { key: 'k', tree: [], state: 'idle' } }
+  assert.equal(I.workingFace(bot).avatar.state, 'working')
+  assert.equal(bot.avatar.state, 'idle', 'not mutated')
+  for (const state of ['thinking', 'waiting', 'blocked', 'working']) {
+    assert.equal(I.workingFace({ ...bot, avatar: { ...bot.avatar, state } }).avatar.state, state)
+  }
+  const picture = { id: 'manager', name: 'Max', avatar_url: 'https://configuremyai.com/logo.png' }
+  assert.deepEqual(I.workingFace(picture), picture, 'pictures get the beat from island.css')
 })
 
 test('a paused manager still reads Paused, not running', () => {
