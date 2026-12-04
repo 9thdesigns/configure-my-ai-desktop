@@ -1,0 +1,46 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+
+// window.cmaiDesktop.localTools: the site's account menu reads and flips the
+// local computer tools switch through it. The preload runs sandboxed, so it
+// runs here in a bare context with Electron and the DOM stubbed in.
+
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload.js'), 'utf8')
+
+function runPreload () {
+  const exposed = {}
+  const invoked = []
+  const context = {
+    require: () => ({
+      contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api } },
+      ipcRenderer: {
+        sendSync: () => ({ chromeless: true, appHost: 'example.test', titleBarHeight: 40, version: '0.0.0', platform: 'darwin' }),
+        on () {},
+        send () {},
+        invoke: (channel, ...args) => { invoked.push([channel, ...args]); return Promise.resolve({ enabled: args[0] !== false }) },
+      },
+    }),
+    location: { protocol: 'https:', hostname: 'example.test' },
+    window: { addEventListener () {} },
+    document: { readyState: 'complete', documentElement: { dataset: {}, appendChild () {} }, head: null, body: null, getElementById: () => null, createElement: () => ({}), addEventListener () {} },
+  }
+  vm.runInNewContext(source, context)
+  return { exposed, invoked }
+}
+
+test('cmaiDesktop.localTools reads and sets the switch over its own channels', async () => {
+  const { exposed, invoked } = runPreload()
+  const api = exposed.cmaiDesktop && exposed.cmaiDesktop.localTools
+  assert.ok(api, 'localTools is exposed')
+  await api.get()
+  await api.set(false)
+  await api.set('yes')
+  assert.deepEqual(invoked, [
+    ['cfa:local-tools-get'],
+    ['cfa:local-tools-set', false],
+    ['cfa:local-tools-set', false], // anything but true is off
+  ])
+})

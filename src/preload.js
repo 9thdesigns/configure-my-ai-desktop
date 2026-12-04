@@ -71,6 +71,16 @@ if (info && info.chromeless && onAppOrigin()) {
       publish: (state) => ipcRenderer.send('cfa:widget-publish', state),
       onCommand: (fn) => { widgetCommandHandler = typeof fn === 'function' ? fn : null },
     },
+    // Local computer tools on / off: the site's account menu switch (its
+    // desktop_local_tools controller). get() and set(on) both answer
+    // { enabled } — or null when this build runs no local tools or the
+    // page is not on the app's origin (main checks the sender's frame).
+    // The same setting as the Computer menu and the Local Computer Access
+    // window, kept across restarts.
+    localTools: {
+      get: () => ipcRenderer.invoke('cfa:local-tools-get'),
+      set: (on) => ipcRenderer.invoke('cfa:local-tools-set', on === true),
+    },
   })
 
   ipcRenderer.on('cfa:widget-command', (_event, command) => {

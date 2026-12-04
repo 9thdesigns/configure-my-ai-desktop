@@ -14,7 +14,7 @@
 // This shell never sends that marker, so it renders the full desktop UI —
 // which on a laptop or desktop is the point.
 
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, session, shell, systemPreferences } = require('electron')
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerMonitor, session, shell, systemPreferences } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { installMenu } = require('./menu')
@@ -381,6 +381,24 @@ function registerIpc () {
     return updater.installNow()
   })
 
+  // Local computer tools on / off — the site's account menu switch, through
+  // cmaiDesktop.localTools in src/preload.js. The same setting as the
+  // Computer menu's "Allow Bots to Ask to Use This Computer" and the Local
+  // Computer Access window (local-tools-settings.json in userData, so it
+  // survives a restart). Same origin gate as the updater: a provider's page
+  // mid-OAuth must not read or flip it. null when local tools are not
+  // running in this build.
+  ipcMain.handle('cfa:local-tools-get', (event) => {
+    if (!fromAppFrame(event) || !localAccess) return null
+    return { enabled: localAccess.isEnabled() }
+  })
+  ipcMain.handle('cfa:local-tools-set', (event, on) => {
+    if (!fromAppFrame(event) || !localAccess) return null
+    localAccess.setEnabled(on === true)
+    syncLocalToolsMenuItem(localAccess.isEnabled())
+    return { enabled: localAccess.isEnabled() }
+  })
+
   // The WEB-deploy refresh (cmaiDesktop.reloadForWebUpdate, asked for by the
   // Rails app's lib/app_version.js when GET /version says a new release is
   // live). Distinct from the SHELL updater above: nothing here downloads or
@@ -451,6 +469,20 @@ function restrictPermissions () {
     }
     grantMicrophone(callback)
   })
+}
+
+// The Computer menu's checkbox shows what it was last clicked to; a change
+// made from the site's account menu has to reach it too, or the two
+// disagree until the next launch.
+const LOCAL_TOOLS_MENU_LABEL = 'Allow Bots to Ask to Use This Computer'
+function syncLocalToolsMenuItem (on) {
+  const walk = (items) => {
+    for (const item of items || []) {
+      if (item.type === 'checkbox' && item.label === LOCAL_TOOLS_MENU_LABEL) item.checked = on
+      if (item.submenu) walk(item.submenu.items)
+    }
+  }
+  walk(Menu.getApplicationMenu()?.items)
 }
 
 function fromApp (contents, origin) {
