@@ -167,6 +167,18 @@ function installDragStrip (height, captions, fullscreenAtLoad, vibrancy) {
   const ensureStrip = () => {
     const body = document.body
     if (!body) return
+    // A page that draws its own title bar (the Rails app shell's
+    // .desktop-titlebar, with Back / Forward and the page's top-bar controls
+    // in and under it) is already the window's handle. A full-width strip at
+    // the top of the stack over it is what made those controls unreachable
+    // while the page's stylesheet was loading, or whenever it was stale: so
+    // on such a page there is no strip at all.
+    if (typeof body.querySelector === 'function' && body.querySelector('.desktop-titlebar')) {
+      const stale = document.getElementById(DRAG_STRIP_ID)
+      if (stale && stale.isConnected && typeof stale.remove === 'function') stale.remove()
+      return
+    }
+
     const strip = document.getElementById(DRAG_STRIP_ID) || document.createElement('div')
     strip.id = DRAG_STRIP_ID
     strip.setAttribute('aria-hidden', 'true')
