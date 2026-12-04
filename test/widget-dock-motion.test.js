@@ -101,7 +101,7 @@ pageTest('a fast drag stretches the outline toward the drag (≤12px, faces unsc
   assert.equal(peak.origin, '0%', 'dragged down: grows downward from the top')
   assert.ok(peak.seats < 0, 'the seats lag behind (up)')
   assert.ok(Math.abs(peak.seats + (peak.scale - 1) * peak.h * 0.3) < 0.05, 'by 0.3 of the stretch')
-  assert.deepEqual(peak.face, [28, 28], 'faces never scale')
+  assert.deepEqual(peak.face, [32, 32], 'faces never scale (the --dock-face token)')
   // The pointer stops: the stretch relaxes back to rest.
   await page.clock.runFor(600)
   const rest = await feel(page)

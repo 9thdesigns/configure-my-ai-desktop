@@ -6,7 +6,7 @@
 // app's real markup for every shape, idle and working.
 //
 //   * each slot's --cfa-size is its box, in whole pixels, at the target size
-//     (dock and seat rows 28px; quick chat header 22px; island 20px);
+//     (dock and seat rows 32px; quick chat header 22px; island 20px);
 //   * where a face actually puts ink — diffed from screenshots, sampled
 //     through its animation so a bob or a sway counts at its extreme — stays
 //     inside whatever would clip it, clear of its neighbours and the text
@@ -30,7 +30,7 @@ const ISLAND_CSS = fs.readFileSync(path.join(__dirname, '../src/island.css'), 'u
 // The sizes themselves are tokens, shared by both sheets (widget-tokens.css).
 const TOKENS_CSS = fs.readFileSync(path.join(__dirname, '../src/widget-tokens.css'), 'utf8')
 
-const TARGET = { dock: 28, seat: 28, chat: 22, island: 20 }
+const TARGET = { dock: 32, seat: 32, chat: 22, island: 20 }
 const SLOTS = {
   dock: '.dock-bot .avatar',
   seat: '.picker-item .avatar',
@@ -163,7 +163,7 @@ function checkFill (slot, shape, state, { slot: s, ink }) {
 
 for (const scheme of ['light', 'dark']) {
   for (const state of STATES) {
-    browserTest(`dock (${scheme}, ${state}): 28px faces, every shape inside the dock and clear of each other`, async () => {
+    browserTest(`dock (${scheme}, ${state}): 32px faces, every shape inside the dock and clear of each other`, async () => {
       const { page, context } = await H.openPage(browser, H.WIDGET_URL, { colorScheme: scheme, width: 520, height: 560 })
       try {
         await H.showWidget(page, { bots: H.SHAPES.map((s) => H.botFor(s, state)) })
@@ -184,7 +184,7 @@ for (const scheme of ['light', 'dark']) {
       }
     })
 
-    browserTest(`seat rows (${scheme}, ${state}): 28px faces inside their rows, clear of the names`, async () => {
+    browserTest(`seat rows (${scheme}, ${state}): 32px faces inside their rows, clear of the names`, async () => {
       const { page, context } = await H.openPage(browser, H.WIDGET_URL, { colorScheme: scheme, width: 520, height: 560 })
       try {
         const candidates = H.SHAPES.map((s) => H.botFor(s, state, { id: `cand-${s}` }))

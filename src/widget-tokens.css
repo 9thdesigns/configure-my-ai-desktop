@@ -66,7 +66,7 @@
   --spring-tuck: 260 22;
 
   /* --- The dock -------------------------------------------------------------- */
-  --dock-face: 28px;          /* the bot's face in the dock (Dave: 28 since v0.4.1; 32 also tried) */
+  --dock-face: 32px;          /* the bot's face in the dock (Dave, t512u: 32px; was 28 since v0.4.1) */
   --chat-face: 22px;          /* the face in the quick-chat header */
   --dock-seat: 40px;          /* a seat: the button around a face */
   --dock-gap: 10px;           /* between seats */
