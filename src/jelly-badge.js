@@ -9,7 +9,8 @@
 //   unread  — brand indigo (#6d5efc → #4b3fd6), the count in white digits
 //             (12px/700, tabular), capped at 99 → "99+"; a small dot when
 //             there is something new but no count
-//   waiting — amber (#ff9a1f → #d0700c), "?"  (a question or an approval)
+//   waiting — amber (#ff9a1f → #d0700c), the count of what waits on you
+//             (a question or an approval; at least 1, 99+ past 99)
 //   failed  — red (#f04a5a → #b5172a), "!"
 //   working — no badge: a 28×14 pill under the face with three 6px dots
 //             hopping (960ms loop, 130ms apart, squash and stretch), paused
@@ -67,7 +68,7 @@
 
   // The glyph on the pill ('' for the unread dot).
   function glyphFor (kind, count) {
-    if (kind === 'waiting') return '?'
+    if (kind === 'waiting') return formatCount(Math.max(1, Math.trunc(Number(count)) || 0))
     if (kind === 'failed') return '!'
     if (kind === 'unread') return formatCount(count)
     return ''

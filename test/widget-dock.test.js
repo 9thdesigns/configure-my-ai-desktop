@@ -1,7 +1,7 @@
 // The dock that grows out of the edge, in a real browser (Playwright
 // Chromium) with a stub where the preload bridge would be: flush to the
 // edge, one filled shape in the theme's frame colour with no border and an
-// outward shadow, 40px seats around a --dock-face face (28 by default, 32
+// outward shadow, 40px seats around a --dock-face face (32 by default, 28
 // when the token says so), 10px apart in 8px of padding, seven seats then
 // a scrolling column with a fade, the manager first, the rim light's moods,
 // and the grab handle at rest, hovered and dragging. Skipped where
@@ -100,7 +100,7 @@ pageTest('dark: the frame colour is #121110', async (page) => {
 
 for (const face of [28, 32]) {
   pageTest(`seats: 40px around a ${face}px face, 10px apart, in 8px of padding; the manager first`, async (page) => {
-    await showDock(page, bots(4), face === 28 ? {} : { face })
+    await showDock(page, bots(4), face === 32 ? {} : { face })
     const ids = await page.$$eval('.dock-bot', (n) => n.map((b) => b.dataset.botId))
     assert.equal(ids[0], 'manager')
     const a = await rect(page, '.dock-bot', 0)

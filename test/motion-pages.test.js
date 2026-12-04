@@ -54,7 +54,7 @@ for (const [name, url] of Object.entries(PAGES)) {
     })
     assert.ok(r.motion, 'window.Motion')
     assert.deepEqual(r.springs, r.known, 'every --spring-* token is the spring motion.js has')
-    assert.equal(r.face, '28px')
+    assert.equal(r.face, '32px')
     assert.equal(r.dur, '160ms')
     assert.deepEqual(errors.filter((e) => /Content Security Policy|motion|tokens/i.test(e)), [])
   })
