@@ -77,6 +77,9 @@
   }
 
   $('enabled').addEventListener('change', async (e) => { await window.cmaLocal.setEnabled(e.target.checked); render() })
+  // The switch can also be flipped from the site's account menu while this
+  // window is open: read it again whenever the window comes back to front.
+  window.addEventListener('focus', () => { render() })
   $('share-screen').addEventListener('change', async (e) => { await window.cmaLocal.setShareScreen(e.target.checked); render() })
   render()
 })()
