@@ -14,7 +14,7 @@
 // This shell never sends that marker, so it renders the full desktop UI —
 // which on a laptop or desktop is the point.
 
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerMonitor, session, shell, systemPreferences } = require('electron')
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeTheme, net, powerMonitor, session, shell, systemPreferences } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { installMenu } = require('./menu')
@@ -38,6 +38,7 @@ const { createElectronLogoCache } = require('./workspace-logos')
 const { createCable, electronCookieHeader } = require('./widget-cable')
 const { installNativeFeel } = require('./native-feel')
 const { initLocalTools } = require('./local-tools-main')
+const { createAgentInstaller } = require('./agent-installer')
 const { createElectronScreenShare, openScreenSettings } = require('./screen-share-main')
 const { createAreaSelect } = require('./area-select')
 const { createHaptics } = require('./haptics')
@@ -65,6 +66,7 @@ let trayHandle = null
 let widget = null
 let island = null
 let localAccess = null
+let agentInstaller = null
 let recorder = null
 let cable = null
 
@@ -399,6 +401,64 @@ function registerIpc () {
     return { enabled: localAccess.isEnabled() }
   })
 
+  // "Set up this computer" (cmaiDesktop.agent in src/preload.js; the site's
+  // desktop_agent Stimulus controller on Devices → Connect). Install, pair
+  // and uninstall each ask on the local-tools approval card first, and are
+  // written to its audit log; the page supplies a pairing code and nothing
+  // else (src/agent-installer.js runs only its own fixed commands). Same
+  // origin gate as the rest. Each answers { ok, status } or { ok: false,
+  // error } with a sentence for the page.
+  const agentCall = async (event, { tool, title, detail, target, allowLabel }, work) => {
+    if (!fromAppFrame(event) || !agentInstaller) return null
+    const before = await agentInstaller.status()
+    if (!before.supported) return { ok: false, error: before.message, status: before }
+    if (localAccess && !(await localAccess.confirm({ tool, title, detail, target, allowLabel }))) {
+      return { ok: false, cancelled: true, error: 'Setup was cancelled on this computer.', status: before }
+    }
+    const progress = (text) => { if (!event.sender.isDestroyed()) event.sender.send('cfa:agent-progress', String(text)) }
+    try {
+      const status = await work(progress)
+      localAccess?.recordResult({ tool, target, ok: true })
+      return { ok: true, status }
+    } catch (error) {
+      localAccess?.recordResult({ tool, target, ok: false })
+      console.warn(`[agent-installer] ${tool}: ${error.message}`)
+      return { ok: false, error: String(error.message || error).slice(0, 400), status: await agentInstaller.status().catch(() => null) }
+    }
+  }
+  const SETUP_TARGET = [
+    'Installs cma-agent in ~/.configure-my-ai',
+    'No admin password needed',
+    'Gets Node.js from nodejs.org if missing',
+    'Pairs this computer with your account',
+    'Starts cma-agent now and at login',
+  ].join('\n')
+  ipcMain.handle('cfa:agent-status', async (event) => {
+    if (!fromAppFrame(event) || !agentInstaller) return null
+    return agentInstaller.status()
+  })
+  ipcMain.handle('cfa:agent-install', (event, input) => agentCall(event, {
+    tool: 'install_agent',
+    title: 'Set up this computer for Configure My AI?',
+    detail: 'Your bots can then run on this computer, using the coding CLI you sign into.',
+    target: SETUP_TARGET,
+    allowLabel: 'Install',
+  }, (progress) => agentInstaller.install({ code: input && input.code, progress })))
+  ipcMain.handle('cfa:agent-pair', (event, input) => agentCall(event, {
+    tool: 'install_agent',
+    title: 'Pair this computer again?',
+    detail: 'cma-agent on this computer will work for the account you are signed in to here.',
+    target: 'Pairs ~/.configure-my-ai with this account and restarts cma-agent',
+    allowLabel: 'Pair',
+  }, (progress) => agentInstaller.pair({ code: input && input.code, progress })))
+  ipcMain.handle('cfa:agent-uninstall', (event) => agentCall(event, {
+    tool: 'uninstall_agent',
+    title: 'Remove cma-agent from this computer?',
+    detail: 'It stops taking work and no longer starts at login. Your coding CLIs and their sign-ins stay.',
+    target: 'Stops cma-agent and removes it from ~/.configure-my-ai',
+    allowLabel: 'Uninstall',
+  }, () => agentInstaller.uninstall()))
+
   // The WEB-deploy refresh (cmaiDesktop.reloadForWebUpdate, asked for by the
   // Rails app's lib/app_version.js when GET /version says a new release is
   // live). Distinct from the SHELL updater above: nothing here downloads or
@@ -540,6 +600,14 @@ app.whenReady().then(() => {
   // "Show Island" checkbox starts from the saved value.
   prefs = createPrefs({ file: path.join(app.getPath('userData'), 'prefs.json') })
   localAccess = initLocalTools({ prefs })
+  // cma-agent set up from the app (src/agent-installer.js). A companion with
+  // no login item (Linux without a systemd user session) is started here.
+  agentInstaller = createAgentInstaller({
+    appUrl: APP_URL,
+    fetch: (url, init) => net.fetch(url, init),
+    log: (msg) => console.log(`[agent-installer] ${msg}`),
+  })
+  agentInstaller.ensureRunning().catch(() => {})
   installMenu({
     localAccess,
     prefs,
