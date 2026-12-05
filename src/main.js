@@ -427,10 +427,11 @@ function registerIpc () {
     }
   }
   const SETUP_TARGET = [
-    'Installs cma-agent in ~/.configure-my-ai (no admin password)',
-    'Downloads Node.js from nodejs.org only if this computer has none',
+    'Installs cma-agent in ~/.configure-my-ai',
+    'No admin password needed',
+    'Gets Node.js from nodejs.org if missing',
     'Pairs this computer with your account',
-    'Starts cma-agent now and when you log in',
+    'Starts cma-agent now and at login',
   ].join('\n')
   ipcMain.handle('cfa:agent-status', async (event) => {
     if (!fromAppFrame(event) || !agentInstaller) return null

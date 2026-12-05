@@ -149,15 +149,16 @@ function agentPath ({ home, nodeBin, npmPrefix, shellPath = '' }) {
 const shQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
 const xmlEscape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-function launcherScript ({ nodeBin, pathValue, npmPrefix, agentMain }) {
+function launcherScript ({ nodeBin, pathValue, npmPrefix, agentMain, agentHome }) {
   return [
     '#!/bin/sh',
     '# Written by the Configure My AI desktop app ("Set up this computer").',
     '# Running setup again rewrites this file.',
     `PATH=${shQuote(pathValue)}`,
     `NPM_CONFIG_PREFIX=${shQuote(npmPrefix)}`,
+    `CMA_AGENT_HOME=${shQuote(agentHome)}`,
     'CMA_AGENT_INSTALLED_BY=desktop',
-    'export PATH NPM_CONFIG_PREFIX CMA_AGENT_INSTALLED_BY',
+    'export PATH NPM_CONFIG_PREFIX CMA_AGENT_HOME CMA_AGENT_INSTALLED_BY',
     `exec ${shQuote(path.join(nodeBin, 'node'))} ${shQuote(agentMain)} "$@"`,
     '',
   ].join('\n')
@@ -366,7 +367,7 @@ function createAgentInstaller ({
     await fs.mkdir(p.binDir, { recursive: true })
     await fs.mkdir(p.logs, { recursive: true })
     const pathValue = agentPath({ home, nodeBin: node.bin, npmPrefix: p.npmPrefix, shellPath })
-    await fs.writeFile(p.launcher, launcherScript({ nodeBin: node.bin, pathValue, npmPrefix: p.npmPrefix, agentMain: p.agentMain }), { mode: 0o755 })
+    await fs.writeFile(p.launcher, launcherScript({ nodeBin: node.bin, pathValue, npmPrefix: p.npmPrefix, agentMain: p.agentMain, agentHome: p.root }), { mode: 0o755 })
     await fs.chmod(p.launcher, 0o755)
   }
 
@@ -403,6 +404,7 @@ function createAgentInstaller ({
     // No systemd user session (some minimal desktops): run it now, detached,
     // and let the app start it again at launch (ensureRunning).
     await fs.rm(p.unit, { force: true })
+    await stopDetached()
     await startDetached()
     return 'detached'
   }
@@ -417,6 +419,12 @@ function createAgentInstaller ({
     } finally {
       await out.close()
     }
+  }
+
+  async function stopDetached () {
+    const pid = Number(await fs.readFile(path.join(p.root, 'agent.pid'), 'utf8').catch(() => ''))
+    if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} }
+    await fs.rm(path.join(p.root, 'agent.pid'), { force: true })
   }
 
   async function detachedAlive () {
@@ -434,9 +442,7 @@ function createAgentInstaller ({
     await run('systemctl', ['--user', 'disable', '--now', SYSTEMD_UNIT], { timeoutMs: 30000 }).catch(() => {})
     await fs.rm(p.unit, { force: true })
     await run('systemctl', ['--user', 'daemon-reload'], { timeoutMs: 30000 }).catch(() => {})
-    const pid = Number(await fs.readFile(path.join(p.root, 'agent.pid'), 'utf8').catch(() => ''))
-    if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} }
-    await fs.rm(path.join(p.root, 'agent.pid'), { force: true })
+    await stopDetached()
   }
 
   async function serviceRunning (service) {
@@ -503,8 +509,7 @@ function createAgentInstaller ({
         version: 1, installedAt: new Date().toISOString(), agentVersion, service, node: { source: node.source, version: node.version, bin: node.bin },
       }, null, 2), { mode: 0o600 })
       say('Done.')
-      return status()
-    })
+    }).then(status)
   }
 
   // Pair again with a new code, keeping the install (e.g. after Reconnect).
@@ -517,8 +522,7 @@ function createAgentInstaller ({
       const say = (text) => { log(text); progress(String(text).slice(0, 180)) }
       await pairWith(pairing, say)
       await startService(say)
-      return status()
-    })
+    }).then(status)
   }
 
   // Remove everything setup put here. The coding CLIs' sign-ins
@@ -533,8 +537,7 @@ function createAgentInstaller ({
       await fs.rm(p.launcher, { force: true })
       await fs.rm(p.config, { force: true })
       await fs.rm(p.state, { force: true })
-      return status()
-    })
+    }).then(status)
   }
 
   // App launch: a companion with no login item (no systemd) is started here.
