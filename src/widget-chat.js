@@ -26,7 +26,11 @@
 //     messages: [{ id, role, body, created_at }],
 //     pending: { id, kind: 'question' | 'approval', prompt, detail,
 //                options: [{ id, label }], allow_other, multiple,
-//                questions_count } | null }
+//                questions_count } | null,
+//     running_work?: [{ id, kind, title, … }],   (a manager thread's may be
+//                                                 at thread.running_work)
+//     outcome?: 'responded' }   (a send answered beside the running work:
+//                                an assistant message follows)
 //
 // The manager asks in replies, never with question cards, so it can't be
 // answered through /answer (422 not_a_question); its proposals are
@@ -47,6 +51,8 @@ const MAX_COMPOSE = 10_000
 const ROLES = Object.freeze(['user', 'assistant', 'system'])
 const PENDING_KINDS = Object.freeze(['question', 'approval'])
 const DECISIONS = Object.freeze(['approve', 'decline'])
+const MAX_RUNNING = 20
+const MAX_WORK_TITLE = 80
 const ATTACHMENT_TIMEOUT_MS = 60_000
 // Must match SCREENSHOT_ONLY_BODY in widget-view.js (the optimistic bubble).
 const SCREENSHOT_ONLY_BODY = 'Shared my screen'
@@ -139,6 +145,17 @@ function validPending (input) {
   }
 }
 
+// What is running for this conversation right now: only what the "Working
+// on …" line needs. A missing field is nothing running.
+function runningWorkFrom (input) {
+  const list = Array.isArray(input.running_work) ? input.running_work : input.thread && typeof input.thread === 'object' ? input.thread.running_work : null
+  if (!Array.isArray(list)) return []
+  return list.slice(0, MAX_RUNNING).map((item) => {
+    const id = item && typeof item === 'object' ? validId(item.id) : null
+    return id ? { id, title: cleanText(item.title, MAX_WORK_TITLE) } : null
+  }).filter(Boolean)
+}
+
 function conversationFrom (input, expectedBotId) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null
   const botId = validId(input.bot_id)
@@ -149,7 +166,16 @@ function conversationFrom (input, expectedBotId) {
   // Which conversation this is (main checks a pinned chat got the one it
   // asked for); never sent to the renderer.
   const conversationId = validId(input.session_id) || validId(input.thread_id)
-  return { bot_id: botId, url: validAppUrl(input.url), conversation_id: conversationId, messages, pending: validPending(input.pending) }
+  const runningWork = runningWorkFrom(input)
+  return {
+    bot_id: botId,
+    url: validAppUrl(input.url),
+    conversation_id: conversationId,
+    messages,
+    pending: validPending(input.pending),
+    ...(runningWork.length ? { running_work: runningWork } : {}),
+    ...(input.outcome === 'responded' ? { responded: true } : {}),
+  }
 }
 
 // What the widget renderer may ask main to send — rebuilt like everything
@@ -254,6 +280,8 @@ function popoverConversation (botId, conversation, state) {
     messages: conversation ? conversation.messages : [],
     history: Boolean(conversation),
     pending,
+    ...(conversation && conversation.running_work ? { running_work: conversation.running_work } : {}),
+    ...(conversation && conversation.responded ? { responded: true } : {}),
   }
 }
 

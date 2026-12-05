@@ -1212,6 +1212,9 @@
   let outboxSeq = 0
   let toBottom = true // the next render scrolls to the bottom regardless
   let statusRow = null
+  // The user's message a send answered beside the running work ("responded")
+  // left last: "Replying…" shows until an assistant message follows it.
+  let replyingAfter = null
 
   const nearBottom = () => messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 40
 
@@ -1221,6 +1224,7 @@
     thread = []
     outbox = []
     statusRow = null
+    replyingAfter = null
     messagesEl.textContent = ''
     toBottom = true
   }
@@ -1333,9 +1337,11 @@
     }
 
     const atBottom = toBottom || nearBottom()
-    const items = format.threadItems(thread, { outbox })
-    // The bot is working on an answer: its typing dots, last.
-    if (botById(layout.botId)?.mood === 'working') items.push({ key: 'typing', kind: 'typing' })
+    if (replyingAfter && !format.awaitingReply(thread, replyingAfter)) replyingAfter = null
+    const items = format.threadItems(thread, { outbox, runningWork: conversation.running_work, replyingAfter })
+    // The bot is working on an answer: its typing dots, last ("Replying…"
+    // says it already).
+    if (!replyingAfter && botById(layout.botId)?.mood === 'working') items.push({ key: 'typing', kind: 'typing' })
     const keys = new Set(items.map((item) => item.key))
 
     // Something kept on screen, to hold the view still if rows above it go.
@@ -1538,6 +1544,7 @@
       entry.failed = true
       return renderMessages()
     }
+    if (result.responded) replyingAfter = result.messages.findLast((m) => m.role === 'user')?.id || null
     takeConversation(result)
   }
 
@@ -1825,6 +1832,7 @@
     if (!next.expanded || !isChat(next.mode)) {
       conversation = null
       pendingKey = undefined
+      replyingAfter = null
     }
     syncPlaceholder()
     reportLayout()
