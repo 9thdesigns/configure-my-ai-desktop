@@ -14,7 +14,7 @@ test('keep running in background is on by default on macOS only', () => {
 })
 
 test('only known keys of the right type are read back', () => {
-  assert.deepEqual(sanitize({ showWidget: 'no', keepRunningInBackground: true, evil: 1 }, 'linux'), { keepRunningInBackground: true, showWidget: true, showIsland: true, showFinishedWork: true, hideWhenNotInUse: false, shareScreen: false, widgetPositions: [], islandEdge: null, islandPlaces: [], islandShortcut: 'ctrl-alt-space', hapticsEnabled: true })
+  assert.deepEqual(sanitize({ showWidget: 'no', keepRunningInBackground: true, evil: 1 }, 'linux'), { keepRunningInBackground: true, showWidget: true, showIsland: true, showFinishedWork: true, hideWhenNotInUse: false, shareScreen: false, widgetPositions: [], islandEdge: null, islandPlaces: [], islandShortcut: 'ctrl-alt-space', hapticsEnabled: true, managerAppIcon: false })
   assert.deepEqual(sanitize(null, 'darwin'), defaults('darwin'))
 })
 

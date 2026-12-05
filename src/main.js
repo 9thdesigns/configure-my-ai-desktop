@@ -14,7 +14,7 @@
 // This shell never sends that marker, so it renders the full desktop UI —
 // which on a laptop or desktop is the point.
 
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeTheme, net, powerMonitor, session, shell, systemPreferences } = require('electron')
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, session, shell, systemPreferences } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { installMenu } = require('./menu')
@@ -38,6 +38,7 @@ const { createElectronLogoCache } = require('./workspace-logos')
 const { createCable, electronCookieHeader } = require('./widget-cable')
 const { installNativeFeel } = require('./native-feel')
 const { initLocalTools } = require('./local-tools-main')
+const { createAppIconController, createElectronRenderer, createElectronApplier } = require('./app-icon')
 const { createAgentInstaller } = require('./agent-installer')
 const { createElectronScreenShare, openScreenSettings } = require('./screen-share-main')
 const { createAreaSelect } = require('./area-select')
@@ -66,6 +67,8 @@ let trayHandle = null
 let widget = null
 let island = null
 let localAccess = null
+let appIcon = null
+let appIconApplier = null
 let agentInstaller = null
 let recorder = null
 let cable = null
@@ -281,6 +284,8 @@ function createMainWindow () {
     if (!isQuitting && prefs && !prefs.get().keepRunningInBackground) app.quit()
   })
 
+  // Windows / Linux: a reopened window wears the Manager's face too, when on.
+  if (appIcon && appIconApplier) appIconApplier.dress(mainWindow, appIcon.current())
   mainWindow.loadURL(START_URL)
   return mainWindow
 }
@@ -401,6 +406,17 @@ function registerIpc () {
     return { enabled: localAccess.isEnabled() }
   })
 
+  // "App icon: your Manager" on / off — the site's account menu switch,
+  // through cmaiDesktop.appIcon. Same origin gate. null before the widget
+  // feed (and so the icon controller) has started.
+  ipcMain.handle('cfa:app-icon-get', (event) => {
+    if (!fromAppFrame(event) || !appIcon) return null
+    return { enabled: appIcon.enabled() }
+  })
+  ipcMain.handle('cfa:app-icon-set', (event, on) => {
+    if (!fromAppFrame(event) || !appIcon) return null
+    return appIcon.set(on === true)
+  })
   // "Set up this computer" (cmaiDesktop.agent in src/preload.js; the site's
   // desktop_agent Stimulus controller on Devices → Connect). Install, pair
   // and uninstall each ask on the local-tools approval card first, and are
@@ -698,6 +714,19 @@ function startWidgetFeedAndTray () {
   const avatarCss = createAvatarCssCache({ dir: path.join(app.getPath('userData'), 'avatar-css'), fetchText: electronFetchText })
   // The web app's chat tokens for quick chat (src/chat-tokens.js), likewise.
   const chatCss = createAvatarCssCache({ dir: path.join(app.getPath('userData'), 'chat-css'), fetchText: electronFetchText, sanitize: sanitizeChatTokens, validUrl: validChatCssUrl })
+
+  // "App icon: your Manager" (src/app-icon.js): the Dock / taskbar icon
+  // wears the Manager's face while the account menu's switch is on.
+  appIconApplier = createElectronApplier({ app, BrowserWindow, nativeImage })
+  appIcon = createAppIconController({
+    prefs,
+    store: widgetStore,
+    getCss: (url) => (url ? avatarCss.get(url) : Promise.resolve(null)),
+    render: createElectronRenderer({ BrowserWindow, ipcMain }),
+    apply: appIconApplier.apply,
+    restore: appIconApplier.restore,
+    log: (msg) => console.warn(`[app-icon] ${msg}`),
+  })
 
   // Workspace logos for the native switcher menus (src/workspace-logos.js),
   // fetched as soon as a feed names them.
