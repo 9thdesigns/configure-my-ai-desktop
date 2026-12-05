@@ -63,3 +63,12 @@ test('keys are stable: the same thread gives the same keys', () => {
   const a = threadItems([m('a', 'user', t0), m('b', 'assistant', t0 + 1000)], { now: NOW }).map((i) => i.key)
   assert.deepEqual(a, ['sep:a', 'a', 'b'])
 })
+
+test('"Working on …" while work runs, and "Replying…" until the next assistant message', () => {
+  const t0 = at(2026, 11, 28, 19, 0)
+  const asked = [m('a', 'assistant', t0), m('b', 'user', t0 + 1000)]
+  const tail = (messages, options) => shape(threadItems(messages, { now: NOW, ...options })).filter((row) => row.startsWith('>'))
+  assert.deepEqual(tail(asked, { runningWork: [{ id: '1', title: 'Q3 report' }], replyingAfter: 'b' }), ['> Delivered', '> Working on Q3 report', '> Replying…'])
+  assert.deepEqual(tail(asked, { runningWork: [{ id: '1', title: 'Q3 report' }, { id: '2', title: 'Deck' }] }), ['> Delivered', '> Working on 2 things'])
+  assert.deepEqual(tail([...asked, m('c', 'assistant', t0 + 2000)], { runningWork: [], replyingAfter: 'b' }), [], 'the reply came and nothing runs: both lines are gone')
+})

@@ -538,6 +538,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
   white-space: nowrap;
 }
 .delivery.is-failed { color: var(--failed); }
+/* "Working on …" and "Replying…" are the bot's side: one line, cut short. */
+.delivery.is-working,
+.delivery.is-replying {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .delivery button {
   border: 0;
   background: none;

@@ -14,6 +14,11 @@
 //   * "Delivered" sits under the latest user message once the server has it
 //     (an id and a created_at), until the bot replies after it. Messages
 //     still in the outbox show "Sending…" or "Not delivered" instead.
+//   * While work runs for the conversation, one line says so at the end:
+//     "Working on <title>" for one thing, "Working on N things" for more
+//     (the web app's strip above its composer says the same).
+//   * "Replying…" follows a message the server is answering beside that
+//     work, until the next assistant message arrives.
 
 (function (root, factory) {
   const api = factory()
@@ -57,9 +62,33 @@
   //   { key: 'sep:<id>', kind: 'separator', text }
   //   { key: '<id>', kind: 'message', role, body, groupStart, groupEnd, local? }
   //   { key: 'status', kind: 'status', state: 'delivered' | 'sending' | 'failed', text }
+  //   { key: 'working', kind: 'status', state: 'working', text }
+  //   { key: 'replying', kind: 'status', state: 'replying', text }
   // messages: the server's, oldest first. outbox: the user's messages not yet
-  // confirmed, [{ key, body, failed }].
-  function threadItems (messages, { outbox = [], now = Date.now() } = {}) {
+  // confirmed, [{ key, body, failed }]. runningWork: [{ id, title }].
+  // replyingAfter: the id of the user's message a send answered "responded"
+  // left last.
+  function threadItems (messages, options = {}) {
+    const items = deliveryItems(messages, options)
+    const line = workingLabel(options.runningWork)
+    if (line) items.push({ key: 'working', kind: 'status', state: 'working', text: line })
+    if (awaitingReply(messages, options.replyingAfter)) items.push({ key: 'replying', kind: 'status', state: 'replying', text: 'Replying…' })
+    return items
+  }
+
+  function workingLabel (runningWork) {
+    const work = Array.isArray(runningWork) ? runningWork : []
+    if (!work.length) return ''
+    return work.length === 1 && work[0] && work[0].title ? `Working on ${work[0].title}` : `Working on ${work.length} ${work.length === 1 ? 'thing' : 'things'}`
+  }
+
+  // No assistant message has come after the one the reply was promised for.
+  function awaitingReply (messages, after) {
+    const at = after ? messages.findIndex((m) => m.id === after) : -1
+    return at >= 0 && !messages.slice(at + 1).some((m) => m.role === 'assistant')
+  }
+
+  function deliveryItems (messages, { outbox = [], now = Date.now() }) {
     const items = []
     let prevTime = null
     let prev = null // the last message item
@@ -100,5 +129,5 @@
     return items
   }
 
-  return { GAP_MS, timeLabel, threadItems }
+  return { GAP_MS, timeLabel, threadItems, awaitingReply }
 })
