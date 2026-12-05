@@ -104,3 +104,18 @@ test('Windows is behind the platform check', async () => {
   assert.equal((await installer.status()).supported, false)
   await assert.rejects(installer.install({ code: 'ABCD-2345' }), /Windows/)
 })
+
+test('a detached agent is stopped as a process group, so an updated build under its wrapper stops too', async () => {
+  const { home, installer } = setup()
+  await installer.install({ code: 'abcd-2345' })
+  fs.writeFileSync(path.join(home, '.configure-my-ai', 'agent.pid'), '4242')
+  const kills = []
+  const realKill = process.kill
+  process.kill = (pid, signal) => { kills.push([pid, signal]) }
+  try {
+    await installer.uninstall()
+  } finally {
+    process.kill = realKill
+  }
+  assert.deepEqual(kills.find(([pid]) => Math.abs(pid) === 4242), [-4242, 'SIGTERM'])
+})
