@@ -423,7 +423,13 @@ function createAgentInstaller ({
 
   async function stopDetached () {
     const pid = Number(await fs.readFile(path.join(p.root, 'agent.pid'), 'utf8').catch(() => ''))
-    if (pid) { try { process.kill(pid, 'SIGTERM') } catch {} }
+    // The whole process group, not just the pid: after a self-update the
+    // pid is a thin wrapper around the new build, and a cma-agent older than
+    // 0.31.1 doesn't pass a stop on to it. Detached, the agent leads its own
+    // group, so -pid reaches both.
+    if (pid) {
+      try { process.kill(-pid, 'SIGTERM') } catch { try { process.kill(pid, 'SIGTERM') } catch {} }
+    }
     await fs.rm(path.join(p.root, 'agent.pid'), { force: true })
   }
 
