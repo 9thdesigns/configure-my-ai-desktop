@@ -27,6 +27,9 @@
 //   hideWhenNotInUse        — the dock tucks into its edge after 900ms
 //                             unused, leaving a 3px strip (auto-hide.js).
 //                             Off by default.
+//   managerAppIcon          — the Dock / taskbar icon wears the Manager's
+//                             face (app-icon.js). Off by default; the
+//                             switch is in the site's account menu.
 //   hapticsEnabled          — haptic feedback on the trackpad (macOS; the
 //                             island and the dock, haptics.js). On by default.
 //   islandShortcut          — the global shortcut that opens the island's
@@ -74,6 +77,7 @@ function defaults (platform = process.platform) {
     islandPlaces: [],
     islandShortcut: DEFAULT_SHORTCUT,
     hapticsEnabled: true,
+    managerAppIcon: false,
   }
 }
 

@@ -81,6 +81,13 @@ if (info && info.chromeless && onAppOrigin()) {
       get: () => ipcRenderer.invoke('cfa:local-tools-get'),
       set: (on) => ipcRenderer.invoke('cfa:local-tools-set', on === true),
     },
+    // "App icon: your Manager" — the Dock / taskbar icon wears the Manager's
+    // face (src/app-icon.js). The site's account menu switch: get() and
+    // set(on) answer { enabled }, or null when not on our origin.
+    appIcon: {
+      get: () => ipcRenderer.invoke('cfa:app-icon-get'),
+      set: (on) => ipcRenderer.invoke('cfa:app-icon-set', on === true),
+    },
   })
 
   ipcRenderer.on('cfa:widget-command', (_event, command) => {
