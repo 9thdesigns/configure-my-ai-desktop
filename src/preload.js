@@ -31,6 +31,7 @@ function onAppOrigin () {
 }
 
 let widgetCommandHandler = null
+let agentProgressHandler = null
 
 if (info && info.chromeless && onAppOrigin()) {
   contextBridge.exposeInMainWorld('cmaiDesktop', {
@@ -88,6 +89,24 @@ if (info && info.chromeless && onAppOrigin()) {
       get: () => ipcRenderer.invoke('cfa:app-icon-get'),
       set: (on) => ipcRenderer.invoke('cfa:app-icon-set', on === true),
     },
+    // "Set up this computer" — cma-agent installed, paired and kept running
+    // without a terminal (src/agent-installer.js). status() answers
+    // { supported, installed, paired, running, version, deviceId, … };
+    // install({ code }) and pair({ code }) take a pairing code from the
+    // server, ask on this computer's approval card, and answer { ok, status }
+    // or { ok: false, error }; uninstall() likewise. onProgress(fn) hears
+    // each step as a sentence. null when the page is not on our origin.
+    agent: {
+      status: () => ipcRenderer.invoke('cfa:agent-status'),
+      install: (opts) => ipcRenderer.invoke('cfa:agent-install', { code: String((opts && opts.code) || '') }),
+      pair: (opts) => ipcRenderer.invoke('cfa:agent-pair', { code: String((opts && opts.code) || '') }),
+      uninstall: () => ipcRenderer.invoke('cfa:agent-uninstall'),
+      onProgress: (fn) => { agentProgressHandler = typeof fn === 'function' ? fn : null },
+    },
+  })
+
+  ipcRenderer.on('cfa:agent-progress', (_event, text) => {
+    if (agentProgressHandler) { try { agentProgressHandler(String(text)) } catch {} }
   })
 
   ipcRenderer.on('cfa:widget-command', (_event, command) => {

@@ -15,6 +15,8 @@
     write_file: 'wants to change a file on this computer',
     create_file: 'wants to create a file on this computer',
     delete_file: 'wants to delete a file on this computer',
+    install_agent: 'will set up this computer',
+    uninstall_agent: 'will remove cma-agent from this computer',
   }
   const FILE_TOOLS = ['read_file', 'list_dir', 'search_files', 'write_file', 'create_file', 'delete_file']
   const size = (n) => (n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
@@ -33,10 +35,10 @@
     current = card
     const file = FILE_TOOLS.includes(card.tool)
     const verb = card.tool === 'write_file' && !card.exists ? VERBS.create_file : VERBS[card.tool]
-    $('title').textContent = `${card.bot.name} ${verb || 'wants to use this computer'}`
+    $('title').textContent = card.title || `${card.bot.name} ${verb || 'wants to use this computer'}`
     $('subtitle').textContent = card.tool === 'run_command'
       ? `In folder: ${card.cwd}`
-      : file ? `In folder: ${card.folder}${card.folderApproved ? ' (approved)' : ''}` : ''
+      : file ? `In folder: ${card.folder}${card.folderApproved ? ' (approved)' : ''}` : (card.detail || '')
     $('target').textContent = card.tool === 'search_files' && card.query ? `${card.target}\nSearching for: ${card.query}` : card.target
 
     // A change: what it does, and the new content.
@@ -55,7 +57,7 @@
     note.textContent = note.hidden ? '' : 'Approving the folder lets it read there without asking; changes will still ask each time.'
 
     $('shell').hidden = !card.usesShell
-    $('once').textContent = card.change && card.folderApproved ? (card.tool === 'delete_file' ? 'Delete' : 'Allow this change') : 'Allow once'
+    $('once').textContent = card.allowLabel ? card.allowLabel : card.change && card.folderApproved ? (card.tool === 'delete_file' ? 'Delete' : 'Allow this change') : 'Allow once'
     const always = $('always')
     always.hidden = !card.alwaysLabel
     always.title = file && card.folder ? card.folder : ''
