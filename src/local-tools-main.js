@@ -109,6 +109,46 @@ function promptInWindow (card, { signal }) {
   })
 }
 
+// One decision on the card that is not a bot's tool call: the shell's own
+// "Set up this computer" (agent-installer.js). Same window, same two-minute
+// default Deny, no "Always" — this is asked every time. Resolves true only
+// for an explicit Allow, and records the answer in the local audit log.
+const CONFIRM_TIMEOUT_MS = 2 * 60 * 1000
+let confirmSeq = 0
+async function confirmAction ({ tool, target, title, detail, allowLabel }) {
+  const card = {
+    id: `shell-${Date.now()}-${++confirmSeq}`,
+    bot: { id: 'app', name: 'Configure My AI' },
+    tool,
+    target,
+    title,
+    detail,
+    allowLabel,
+    alwaysLabel: null,
+    usesShell: false,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+  }
+  const controller = new AbortController()
+  let timer
+  const answer = await Promise.race([
+    promptInWindow(card, { signal: controller.signal }),
+    new Promise((resolve) => { timer = setTimeout(() => resolve('timeout'), CONFIRM_TIMEOUT_MS) }),
+  ]).finally(() => clearTimeout(timer))
+  if (answer === 'timeout') controller.abort()
+  const allow = answer === 'once'
+  try {
+    audit.record({ call: { id: card.id, bot: card.bot, tool, args: { path: target } }, decision: allow ? 'allow' : 'deny', via: allow ? 'once' : answer === 'timeout' ? 'timeout' : 'deny' })
+  } catch {}
+  return allow
+}
+
+// The result of a confirmed shell action, in the same log.
+function recordShellResult ({ tool, target, ok }) {
+  try {
+    audit.record({ call: { id: `shell-${Date.now()}`, bot: { id: 'app', name: 'Configure My AI' }, tool, args: { path: target } }, decision: 'allow', via: 'result', result: { status: ok ? 'ok' : 'error' } })
+  } catch {}
+}
+
 function openSettingsWindow () {
   if (settingsWindow && !settingsWindow.isDestroyed()) {
     settingsWindow.focus()
@@ -208,7 +248,7 @@ function initLocalTools (options = {}) {
     log: (msg) => console.warn(`[local-tools] ${msg}`),
   })
   poller.start()
-  return { isEnabled, setEnabled, openSettings: openSettingsWindow }
+  return { isEnabled, setEnabled, openSettings: openSettingsWindow, confirm: confirmAction, recordResult: recordShellResult }
 }
 
 module.exports = { initLocalTools, SCREEN_SETTINGS_URL }
