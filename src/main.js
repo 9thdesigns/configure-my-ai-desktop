@@ -24,7 +24,8 @@ const updater = require('./updater')
 const { APP_HOST, APP_URL, START_URL, parseUrl, isAppUrl, isAuthUrl } = require('./url-policy')
 const { webRefreshClearOptions, senderAllowed } = require('./web-refresh')
 const { defaultColors, colorsFromPage, overlayOptions, hasVibrancy, vibrancyOptions } = require('./window-chrome')
-const { applyBadge } = require('./badge')
+const { createAppBadge } = require('./badge')
+const { createOverlaySetter } = require('./badge-overlay')
 const { createPrefs } = require('./prefs')
 const { createTray } = require('./tray')
 const { createWidgetStore, createWidgetFeed, electronRequest, electronStream } = require('./widget-feed')
@@ -62,6 +63,12 @@ let isQuitting = false
 // shell's own switches (src/prefs.js). Created once the app is ready.
 let prefs = null
 let widgetStore = null
+// The app icon's badge: the active workspace's Tasks count (src/badge.js),
+// with the Windows taskbar overlay (src/badge-overlay.js).
+const appBadge = createAppBadge({
+  app,
+  setOverlay: createOverlaySetter({ platform: process.platform, nativeImage, getWindow: () => mainWindow }),
+})
 let widgetFeed = null
 let trayHandle = null
 let widget = null
@@ -275,7 +282,10 @@ function createMainWindow () {
     if (isMainFrame && code !== -3) showOfflinePage(mainWindow)
   })
 
-  mainWindow.once('ready-to-show', () => mainWindow.show())
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show()
+    appBadge.refresh() // a new taskbar button carries no overlay yet
+  })
   mainWindow.on('closed', () => {
     mainWindow = null
     // The widget window keeps "all windows closed" from ever firing, so the
@@ -337,11 +347,12 @@ function registerIpc () {
     return true
   })
 
-  // The unread badge (cmaiDesktop.setBadge). Same origin gate; the count is
-  // clamped in badge.js before it reaches the OS.
+  // The page's unread badge (cmaiDesktop.setBadge). Same origin gate; the
+  // count is clamped in badge.js, and shown only while the widget feed has
+  // no Tasks count (an older site).
   ipcMain.on('cfa:set-badge', (event, n) => {
     if (!fromAppFrame(event)) return
-    applyBadge(app, n)
+    appBadge.fromPage(n)
   })
 
   // The widget state from the page (cmaiDesktop.widget.publish): the
@@ -732,6 +743,10 @@ function startWidgetFeedAndTray () {
   // fetched as soon as a feed names them.
   const logos = createElectronLogoCache()
   widgetStore.onChange((state) => logos.warm(state))
+
+  // The app icon's badge follows the store: a Tasks count that moved, a
+  // workspace switch, signing out (0).
+  widgetStore.onChange((state) => appBadge.fromState(state))
 
   // The manager is the default focus on launch: the first state this run
   // sees puts the focus back on it, whatever the last session left.

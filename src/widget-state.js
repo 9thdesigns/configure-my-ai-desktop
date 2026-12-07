@@ -321,6 +321,9 @@ function widgetStateFrom (input, { trusted = false } = {}) {
     manager,
     seats,
     needs_you: count(input.needs_you),
+    // The workspace's Tasks count (the web's Tasks chip), for the app icon
+    // badge (src/badge.js); null when the server sends none (an older site).
+    tasks: input.tasks === undefined || input.tasks === null ? null : count(input.tasks),
     running: validList(input.running, validRunning, 'id', MAX_RUNNING),
     // The focus has to be a bot the state knows about; otherwise the manager
     // (always first, and the default on launch).
