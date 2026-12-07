@@ -301,6 +301,9 @@ const CLOSE_TRIM_MS = 600
 const DISPLAY_SETTLE_MS = 300
 const MAX_MISSED_MOVES = 3
 const POINTER_POLL_MS = 33
+// macOS: how long a click that made the island key without opening it (a
+// drag, an empty spot) keeps the keyboard before handing it back.
+const STRAY_KEY_MS = 400
 
 // Where the island goes, and its window: the saved place (or the one a drag
 // is proposing) resolved against the connected displays — the saved display
@@ -475,6 +478,10 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     // Click-through outside the pill and its card (the page reports them).
     let rects = []
     let ignoring = null
+    // macOS: focusable while the pointer is over the island (see
+    // pointerFocusable below).
+    let pointerFocusable = false
+    let strayKeyTimer = null
     // The web app's chat tokens and the CFA avatar stylesheet, once per URL
     // per window.
     let sentChatCssUrl = null
@@ -590,7 +597,31 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     function pollPointer () {
       if (!alive() || !win.isVisible()) return
       if (drag || focused) return setIgnore(false)
-      setIgnore(!cursorOverRects(screen.getCursorScreenPoint(), win.getBounds(), rects))
+      const over = cursorOverRects(screen.getCursorScreenPoint(), win.getBounds(), rects)
+      setIgnore(!over)
+      pointerFocus(over)
+    }
+
+    // macOS: the island is a non-activating panel, and a click makes a
+    // focusable one the key window by itself, without making the app
+    // frontmost. So it is focusable while the pointer is over it: the click
+    // that opens, reads or answers it gives it the keyboard right there, and
+    // nothing calls focus(), which can bring the whole app forward and send
+    // macOS to the Space the main window is on. Elsewhere unchanged.
+    function pointerFocus (over) {
+      if (platform !== 'darwin' || focused || pointerFocusable === over) return
+      pointerFocusable = over
+      win.setFocusable(over)
+    }
+
+    // The keyboard for the island's own input, never the app's activation:
+    // on macOS, when the click already made it key (above) there is nothing
+    // to do; focus() is only for when no click did — the global shortcut.
+    function takeKeyboard () {
+      win.setFocusable(true)
+      pointerFocusable = true
+      if (platform === 'darwin' && typeof win.isFocused === 'function' && win.isFocused()) return
+      win.focus()
     }
 
     // The arrival while it still holds: the bot is still there and has not
@@ -613,6 +644,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
         if (platform === 'darwin' && typeof win.blur === 'function') win.blur()
       }
       win.setFocusable(false)
+      pointerFocusable = false
       // Keep the open size until the page has closed the shell, then trim.
       clearTimeout(trimTimer)
       if (wasOpen) {
@@ -637,17 +669,13 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       if (!win.isVisible()) win.showInactive()
       if (!focused) {
         focused = true
-        win.setFocusable(true)
-        win.focus()
+        takeKeyboard()
       }
     }
 
     // A dialog or overlay we opened gave the focus back.
     function refocus () {
-      if (alive() && composing) {
-        win.setFocusable(true)
-        win.focus()
-      }
+      if (alive() && composing) takeKeyboard()
     }
 
     function expand ({ focus }) {
@@ -656,8 +684,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       expanded = true
       if (focus && !focused) {
         focused = true
-        win.setFocusable(true)
-        win.focus()
+        takeKeyboard()
       }
       place()
     }
@@ -670,6 +697,16 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       win.webContents.on('will-navigate', (event) => event.preventDefault())
       win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       win.on('blur', () => { if (!holdOpen) collapse() })
+      // macOS: a click that made the island key without opening anything (a
+      // drag of the pill, a click on empty space) hands the keyboard back to
+      // the app the user was in, a moment later.
+      win.on('focus', () => {
+        if (platform !== 'darwin' || focused) return
+        clearTimeout(strayKeyTimer)
+        strayKeyTimer = setTimeout(() => {
+          if (alive() && !focused && typeof win.isFocused === 'function' && win.isFocused() && typeof win.blur === 'function') win.blur()
+        }, STRAY_KEY_MS)
+      })
       win.on('closed', () => {
         win = null
         drag = null
@@ -820,6 +857,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       clearTimeout(collapseTimer)
       clearTimeout(previewTimer)
       clearTimeout(trimTimer)
+      clearTimeout(strayKeyTimer)
       clearInterval(pointerTimer)
       if (alive()) win.destroy()
     }
@@ -1398,6 +1436,7 @@ module.exports = {
   PARTITION,
   HTML_URL,
   islandWindowOptions,
+  STRAY_KEY_MS,
   islandPlace,
   MAX_MISSED_MOVES,
   islandChip,
