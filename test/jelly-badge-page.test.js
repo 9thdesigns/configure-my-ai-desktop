@@ -107,6 +107,23 @@ pageTest('the look: an 18px pill with a 3px ring in the dock fill, a gradient pe
   assert.equal(await page.evaluate(() => document.querySelectorAll('.dock-bot')[0].querySelector('.jelly').hasAttribute('data-empty')), true, 'nothing to show: hidden')
 })
 
+// The island asks for a plain dot (paint(slot, { ..., dot: true })): no
+// glyph for any kind; the dock's seats never do, so they keep the pill and
+// its digits (above).
+pageTest('dot: no glyph for any kind (the island\'s avatar); a dock seat keeps its digits', async (page) => {
+  await dock(page, [bot(0), bot(1, { mood: 'failed' })])
+  const dots = await page.evaluate(() => ['unread', 'waiting', 'failed'].map((mode) => {
+    const slot = document.createElement('span')
+    document.body.append(slot)
+    window.CmaJellyBadge.paint(slot, { mode, count: 4, dot: true })
+    const j = slot.querySelector('.jelly')
+    return [j.dataset.kind, j.textContent, j.hasAttribute('data-dot')]
+  }))
+  assert.deepEqual(dots, [['unread', '', true], ['waiting', '', true], ['failed', '', true]])
+  const seat = await jelly(page, 1)
+  assert.deepEqual([seat.kind, seat.glyph, seat.h, seat.dot], ['failed', '!', 18, false], 'the dock seat is unchanged')
+})
+
 pageTest('dark: the ring is the dark dock fill', async (page) => {
   await dock(page, [bot(0), bot(1, { mood: 'responded', needs_count: 2 })])
   assert.equal((await jelly(page, 1)).ring, 'rgb(18, 17, 16) 0px 0px 0px 3px')

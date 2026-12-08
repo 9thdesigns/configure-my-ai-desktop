@@ -527,7 +527,10 @@
     // The slot stays; paint decides — it plays the badge out (and empties
     // itself after), and shows the working dots, which come with count 0.
     badgeSlot.hidden = false
-    jelly.paint(badgeSlot, { count, mode: v.mode })
+    // A dot, no digits (the count is in the chip and the label): green for
+    // something new, red for a failure (its island mode is "message") or
+    // anything waiting on the user (island.css).
+    jelly.paint(badgeSlot, { count, mode: v.chip && v.chip.kind === 'failed' ? 'failed' : v.mode, dot: true })
   }
 
   // The active row (island-active.js): the dock's other active faces
@@ -556,7 +559,7 @@
       node.dataset.working = f.working ? 'true' : 'false'
       node.dataset.open = f.open ? 'true' : 'false'
       const jelly = window.CmaJellyBadge
-      if (jelly && typeof jelly.paint === 'function') jelly.paint(node.lastChild, jelly.forBot(f))
+      if (jelly && typeof jelly.paint === 'function') jelly.paint(node.lastChild, { ...jelly.forBot(f), dot: true })
     })
     let moreEl = stackEl.querySelector(':scope > .stack-more')
     if (more > 0) {
@@ -782,6 +785,10 @@
   }
   let composerState = null
   let sending = false
+  // What Enter just sent, drawn at once (the sent line and the typing dots)
+  // until main's own push for it arrives (cv.pending) or the send settles.
+  let pendingText = null
+  let mainHasPending = false
   let replyEl = null
   let replyId = null
   let revealFrame = 0
@@ -868,9 +875,22 @@
     composeEls.send.disabled = !hasText || sending || Boolean(composerState?.awaiting)
   }
 
-  function renderComposer (cv) {
-    if (!cv || typeof cv !== 'object') return
-    composerState = cv
+  // The state with what was just sent on top, before main has said so: the
+  // exchange shown so far moves up into the session, and the sent line waits
+  // with the dots under it.
+  function withPending (cv) {
+    if (pendingText === null || mainHasPending) return cv
+    const history = Array.isArray(cv.history) ? [...cv.history] : []
+    if (cv.sent) history.push({ role: 'user', body: cv.sent.body })
+    if (cv.sent && cv.reply) history.push({ role: 'assistant', body: cv.reply.body })
+    return { ...cv, history, sent: { body: pendingText }, awaiting: true, reply: null, error: null }
+  }
+
+  function renderComposer (state) {
+    if (!state || typeof state !== 'object') return
+    composerState = state
+    if (state.pending && pendingText !== null) mainHasPending = true
+    const cv = withPending(state)
     if (cv.manager) {
       avatars.paint(composeEls.avatar, cv.manager)
       composeEls.name.textContent = cv.manager.name || 'Manager'
@@ -929,10 +949,21 @@
     const attached = Boolean(composerState?.attachments?.screenshot || composerState?.attachments?.file)
     if ((!text && !attached) || sending || composerState?.awaiting) return
     sending = true
+    // The typed text goes up as the sent line now, with the dots under it;
+    // if the send fails it comes back to the field.
+    if (text) {
+      pendingText = text
+      mainHasPending = false
+      composeEls.input.value = ''
+      autosizeInput()
+      renderComposer(composerState || {})
+    }
     updateComposerButtons()
-    const ok = await api.send(text)
+    const ok = await Promise.resolve(api.send(text)).catch(() => false)
     sending = false
-    if (ok) { composeEls.input.value = ''; autosizeInput() }
+    pendingText = null
+    if (ok) { composeEls.input.value = ''; autosizeInput() } else if (text && !composeEls.input.value) { composeEls.input.value = text; autosizeInput() }
+    if (composerState) renderComposer(composerState)
     updateComposerButtons()
   }
   composeEls.form.addEventListener('submit', (event) => {
