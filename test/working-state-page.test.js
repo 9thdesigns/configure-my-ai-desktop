@@ -139,7 +139,7 @@ pageTest('dock: caps — the newest 8 steps, labels and the model cut short, one
 
 pageTest('island: under the dots, the newest 4 steps and the model; markup stays text', async (page) => {
   await openIsland(page, { working: WORKING })
-  const kids = await page.evaluate(() => [...document.querySelector('[data-role="lines"]').children].map((n) => n.className))
+  const kids = await page.evaluate(() => [...document.querySelector('[data-role="lines"]').children].map((n) => n.className.replace(/ is-group-(start|end)/g, '')))
   assert.deepEqual(kids, ['compose-line is-sent', 'compose-typing', 'compose-steps'])
   const s = await stepsOf(page, '.compose-steps')
   assert.deepEqual(s.steps.map((x) => x.slice(0, 2)), [['is-done', 'Read the brief'], ['is-active', HOSTILE], ['is-pending', 'Draft the plan']])
@@ -158,7 +158,7 @@ pageTest('island: under the dots, the newest 4 steps and the model; markup stays
 
 pageTest('island: without working, only the dots, as today', async (page) => {
   await openIsland(page, {})
-  const kids = await page.evaluate(() => [...document.querySelector('[data-role="lines"]').children].map((n) => n.className))
+  const kids = await page.evaluate(() => [...document.querySelector('[data-role="lines"]').children].map((n) => n.className.replace(/ is-group-(start|end)/g, '')))
   assert.deepEqual(kids, ['compose-line is-sent', 'compose-typing'])
 })
 
