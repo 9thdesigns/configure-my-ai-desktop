@@ -42,9 +42,9 @@
   --bubble-radius-grouped: 5px;
   --bubble-pad-x: 12px;
   --bubble-pad-y: 8px;
-  --bubble-max-width: 82%;
+  --bubble-max-width: 75%;
   --bubble-gap-same: 4px;
-  --bubble-gap-change: 14px;
+  --bubble-gap-change: 12px;
   /* iMessage: the person's bubble blue with white ink, the reply a solid
      grey (#E5E5EA light, #26262A dark), the tail 8px wide on the last
      bubble of a run. */

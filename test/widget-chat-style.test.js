@@ -236,7 +236,7 @@ pageTest('bubbles: tight within a run, roomy on a change of sender, inner corner
   await openChat(page)
   const sel = (id) => `[data-message-id="${id}"]`
   assert.equal(await gap(page, sel('a'), sel('b')), 4, 'same sender: --bubble-gap-same')
-  assert.equal(await gap(page, sel('b'), sel('c')), 14, 'sender change: --bubble-gap-change')
+  assert.equal(await gap(page, sel('b'), sel('c')), 12, 'sender change: --bubble-gap-change (the web'''s 12px)')
   assert.equal(await gap(page, sel('c'), sel('d')), 4)
   const a = await style(page, sel('a'), ['border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'])
   const b = await style(page, sel('b'), ['border-top-right-radius', 'border-bottom-right-radius'])
