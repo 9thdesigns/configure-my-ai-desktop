@@ -21,10 +21,12 @@
 //     message the server is answering beside that work, until the next
 //     assistant message arrives; the working line sits under it.
 //   * While a turn is in flight the server may say how it is going
-//     (`working`: its steps in order, each done / active / pending, and the
-//     model it runs on). Then the typing bubble shows, and under it the steps
-//     and the model as a small caption, before any working line. Without it
-//     (an older server, or nothing in flight) nothing changes.
+//     (`working`: its live line, its steps in order, each done or active,
+//     and the model it runs on). Then the typing bubble shows, and under it
+//     the steps and the model as a small caption, before any working line.
+//     The live line ("Thinking", a phase such as "Loading the model") is the
+//     step in progress when no step is. Without it (an older server, or
+//     nothing in flight) nothing changes.
 
 (function (root, factory) {
   const api = factory()
@@ -40,7 +42,7 @@
   // The turn in flight, as shown: its newest MAX_STEPS steps, labels and
   // the model cut short (widget-chat.js caps the same in main).
   const MAX_STEPS = 8
-  const MAX_STEP_LABEL = 80
+  const MAX_STEP_LABEL = 120
   const MAX_MODEL = 60
   const STEP_STATES = ['done', 'active', 'pending']
 
@@ -106,18 +108,21 @@
 
   // The turn in flight as the renderers show it: { steps: [{ label, state }],
   // model } with every value plain text, capped; null when there is nothing
-  // to show. An unknown state is a step not yet started.
+  // to show. An unknown state is a step done. The live line (`label`) ends
+  // the list as the step in progress when no step is (a bot's "Thinking"
+  // with no steps; a provider phase after steps all done).
   function workingView (working) {
     if (!working || typeof working !== 'object' || Array.isArray(working)) return null
     const steps = (Array.isArray(working.steps) ? working.steps : [])
       .map((step) => {
         const label = step && typeof step === 'object' ? cut(step.label, MAX_STEP_LABEL) : ''
-        return label ? { label, state: STEP_STATES.includes(step.state) ? step.state : 'pending' } : null
+        return label ? { label, state: STEP_STATES.includes(step.state) ? step.state : 'done' } : null
       })
       .filter(Boolean)
-      .slice(-MAX_STEPS)
+    const live = cut(working.label, MAX_STEP_LABEL)
+    if (live && !steps.some((step) => step.state === 'active')) steps.push({ label: live, state: 'active' })
     const model = cut(working.model, MAX_MODEL)
-    return steps.length || model ? { steps, model: model || null } : null
+    return steps.length || model ? { steps: steps.slice(-MAX_STEPS), model: model || null } : null
   }
 
   // What a step's state says, for its aria label.

@@ -42,7 +42,7 @@ const BOT = { id: 'bot-1', name: 'Ada', avatar_color: '#6e56cf', avatar_shape: '
 const MANAGER = { id: 'manager', name: 'Max', avatar_color: '#231d1b', avatar_shape: 'circle' }
 const HOSTILE = '<img src=x onerror="window.__pwned=1"><b>bold</b>'
 const WORKING = { steps: [{ label: 'Read the brief', state: 'done' }, { label: HOSTILE, state: 'active' }, { label: 'Draft the plan', state: 'pending' }], model: 'Model One' }
-const MANY = { steps: Array.from({ length: 12 }, (_, i) => ({ label: `Step ${i + 1} ${'x'.repeat(i === 11 ? 200 : 0)}`, state: i < 10 ? 'done' : 'active' })), model: 'm'.repeat(200) }
+const MANY = { steps: Array.from({ length: 12 }, (_, i) => ({ label: `Step ${i + 1} ${'x'.repeat(i === 11 ? 300 : 0)}`, state: i < 10 ? 'done' : 'active' })), model: 'm'.repeat(200) }
 
 let browser = null
 let launchError = null
@@ -117,6 +117,14 @@ pageTest('dock: working shows the typing bubble, then the steps in order and the
   assert.deepEqual(await tailClasses(page), ['time-sep', 'message is-user is-group-start is-group-end', 'delivery is-delivered'])
 })
 
+pageTest('dock: a bot thinking (the server\'s live line, no steps) shows "Thinking" in progress and the model', async (page) => {
+  await openWidget(page)
+  await widgetConvo(page, { working: { label: 'Thinking', started_at: '2026-12-08T17:02:11Z', model: 'Model One', steps: [] } })
+  const s = await stepsOf(page, '.working-steps')
+  assert.deepEqual(s.steps, [['is-active', 'Thinking', 'Thinking, in progress']])
+  assert.equal(s.model, 'Model One')
+})
+
 pageTest('dock: without working, today\'s thread — dots and "Working on …" only', async (page) => {
   await openWidget(page)
   await page.evaluate((bot) => window.__cma.state({ bots: [{ ...bot, mood: 'working' }], candidates: [], focused_bot_id: null, workspace: null }), BOT)
@@ -131,7 +139,7 @@ pageTest('dock: caps — the newest 8 steps, labels and the model cut short, one
   const s = await stepsOf(page, '.working-steps')
   assert.equal(s.steps.length, 8)
   assert.equal(s.steps[0][1].trim(), 'Step 5')
-  assert.ok(s.steps[7][1].length <= 80 && s.steps[7][1].endsWith('…'))
+  assert.ok(s.steps[7][1].length <= 120 && s.steps[7][1].endsWith('…'))
   assert.equal(s.model.length, 60)
   const h = await page.locator('.working-step').first().evaluate((n) => n.getBoundingClientRect().height)
   assert.ok(h <= 18, `one line (${h})`)

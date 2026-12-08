@@ -31,10 +31,12 @@
 //                                                 at thread.running_work)
 //     outcome?: 'responded',   (a send answered beside the running work:
 //                                an assistant message follows)
-//     working?: { steps: [{ label, state }], model } | null }
-//                               (while a turn is in flight: its steps in
-//                                order and the model it runs on; absent from
-//                                an older server, null when nothing runs)
+//     working?: { label, started_at, model,
+//                 steps: [{ label, state: 'done' | 'active' }] } | null }
+//                               (while a turn is in flight: the live line,
+//                                its steps oldest first and the model it
+//                                runs on; absent from an older server, null
+//                                when nothing runs)
 //
 // The manager asks in replies, never with question cards, so it can't be
 // answered through /answer (422 not_a_question); its proposals are
@@ -57,17 +59,18 @@ const PENDING_KINDS = Object.freeze(['question', 'approval'])
 const DECISIONS = Object.freeze(['approve', 'decline'])
 const MAX_RUNNING = 20
 const MAX_WORK_TITLE = 80
-// The turn in flight (`working`): its newest MAX_STEPS steps, each label cut
-// to MAX_STEP_LABEL, and the model's name to MAX_MODEL. chat-format.js
+// The turn in flight (`working`): its live line and its newest MAX_STEPS
+// steps, each cut to MAX_STEP_LABEL, and the model's name to MAX_MODEL. chat-format.js
 // workingView caps the same again in the renderers.
 const MAX_STEPS = 8
-const MAX_STEP_LABEL = 80
+const MAX_STEP_LABEL = 120
 const MAX_MODEL = 60
 // A step's state as the renderers know it; the server's words for the same
-// map onto these, and anything else is a step not yet started.
+// map onto these, and anything else is a step done (the server's contract).
 const STEP_STATES = Object.freeze({
   done: 'done', complete: 'done', completed: 'done', finished: 'done', succeeded: 'done',
   active: 'active', running: 'active', in_progress: 'active', current: 'active', started: 'active',
+  pending: 'pending', queued: 'pending', waiting: 'pending',
 })
 const ATTACHMENT_TIMEOUT_MS = 60_000
 // Must match SCREENSHOT_ONLY_BODY in widget-view.js (the optimistic bubble).
@@ -172,7 +175,8 @@ function runningWorkFrom (input) {
   }).filter(Boolean)
 }
 
-// The turn in flight, as text only: its steps in order and the model. Null
+// The turn in flight, as text only: its live line ("Searching the web",
+// "Thinking"), its steps in order and the model. Null
 // when there is none (an older server sends no `working`), or nothing in it
 // is usable.
 function workingFrom (input) {
@@ -183,10 +187,11 @@ function workingFrom (input) {
     const label = step && typeof step === 'object' ? cleanText(step.label, MAX_STEP_LABEL) : ''
     if (!label) return null
     const state = typeof step.state === 'string' ? STEP_STATES[step.state.trim().toLowerCase()] : null
-    return { label, state: state || 'pending' }
+    return { label, state: state || 'done' }
   }).filter(Boolean).slice(-MAX_STEPS)
+  const label = cleanText(w.label, MAX_STEP_LABEL)
   const model = cleanText(w.model, MAX_MODEL)
-  return steps.length || model ? { steps, model: model || null } : null
+  return label || steps.length || model ? { label: label || null, steps, model: model || null } : null
 }
 
 function conversationFrom (input, expectedBotId) {
