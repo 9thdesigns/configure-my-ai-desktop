@@ -159,13 +159,27 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* The avatar's box: hovering scales it up and nudges it out and away from
    the edge (a spring, island-view.js); the badge sits on its corner. */
 .avatar-wrap { position: relative; flex: none; display: grid; transform-origin: 50% 50%; }
-.badge-slot { position: absolute; top: -4px; right: -6px; pointer-events: none; }
+.badge-slot { position: absolute; top: -2px; right: -3px; line-height: 0; pointer-events: none; }
 .badge-slot[hidden] { display: none; }
+/* On the island the badge is a small dot on the corner outside the face, no
+   digits (the count is in the chip and the label): 8px, a 2px ring in the
+   pill's fill; green for something new (a reply, unread), red for a failure
+   or anything waiting on the user (a question, an approval). The stack's
+   faces carry a 6px one. It still plays the jelly badge's in and out. */
+.avatar-wrap .jelly[data-kind] .jelly-pill,
+.stack-badge .jelly[data-kind] .jelly-pill { width: 8px; height: 8px; min-width: 8px; padding: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--pill); background: #30d158; }
+.avatar-wrap .jelly-glyphs,
+.stack-badge .jelly-glyphs { display: none; }
+.avatar-wrap .jelly[data-kind="waiting"] .jelly-pill,
+.avatar-wrap .jelly[data-kind="failed"] .jelly-pill,
+.stack-badge .jelly[data-kind="waiting"] .jelly-pill,
+.stack-badge .jelly[data-kind="failed"] .jelly-pill { background: #ff453a; }
+.stack-badge .jelly[data-kind] .jelly-pill { width: 6px; height: 6px; min-width: 6px; }
 
 /* The active row (island-active.js): the dock's other active faces in a
    stack just after the lead (clear of its badge), overlapping by 6px, each ringed 2px in the pill's fill
    so it reads cut out of the face in front (OpenBot's stacked avatars, our
-   values). Each carries the dock's jelly badge at .6, so the lead's stays loudest;
+   values). Each carries the dock's jelly badge as a 6px dot, so the lead's stays loudest;
    "+N" is an 18px pill. A face buds in (scale .6 → 1, the badge's 200ms
    (.2, 0, 0, 1)); reduced motion: no motion. */
 .stack { flex: none; display: flex; align-items: center; margin-left: 2px; }
@@ -177,7 +191,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .stack-face > .avatar { --face: calc(var(--island-face) - 2px); --cfa-size: calc(var(--island-face) - 2px); box-shadow: 0 0 0 2px var(--pill); }
 .stack-face[data-working="true"] > .avatar { animation: thinking var(--dur-thinking) ease-in-out infinite; }
 .stack-face[data-working="true"] > .avatar[data-mode="cfa"] { animation: none; }
-.stack-badge { position: absolute; top: -4px; right: -5px; transform: scale(0.6); transform-origin: 100% 0; pointer-events: none; }
+.stack-badge { position: absolute; top: -1px; right: -2px; line-height: 0; pointer-events: none; }
 .stack-badge .jelly { --jelly-ring: var(--pill); }
 .stack-more {
   margin-left: 4px;
