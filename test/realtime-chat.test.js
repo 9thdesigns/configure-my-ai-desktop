@@ -329,8 +329,8 @@ test('dock: a send tells the island once the server has it; a fetch that overlap
 
 // --- The island's Manager thread ----------------------------------------------
 
-async function startIsland ({ onSent, openStream } = {}) {
-  const store = { get: () => state, onChange: () => () => {} }
+async function startIsland ({ onSent, openStream, state: shown = state } = {}) {
+  const store = { get: () => shown, onChange: () => () => {} }
   const feed = {
     asked: 0,
     waiting: [],
@@ -517,6 +517,32 @@ test('island: the session going on elsewhere after the island\'s own exchange sh
   await answer(convo('manager', [msg('u1', 'user', 'Plan my week'), msg('a1', 'assistant', 'Done.'), msg('u2', 'user', 'And Friday?'), msg('a2', 'assistant', 'Friday too.')]))
   assert.deepEqual([bodies(last()), last().sent, last().reply], [['Plan my week', 'Done.', 'And Friday?', 'Friday too.'], null, null])
   assert.equal(new Set(last().history.map((m) => m.id)).size, 4)
+  controller.destroy()
+})
+
+test('island: a refresh never undoes a dismissal — the "New message" opened stays cleared after pings refetch the thread', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const news = widgetStateFrom({ ...fixture, manager: { ...fixture.manager, mood: 'responded', needs_count: 1, state: { ...(fixture.manager.state || {}), waiting: false, message_id: 'm1' } } })
+  const { controller, ipc, win, feed, answer, open } = await startIsland({ state: news })
+  const view = () => win.sent.filter(([c]) => c === 'cma-island:view').map(([, p]) => p).at(-1)
+  assert.equal(view().mode, 'message', 'the Manager\'s new message')
+  const thread = convo('manager', [msg('u1', 'user', 'Hi'), msg('a1', 'assistant', 'Hello')])
+  await open(thread)
+  ipc.emit('cma-island:collapse', win)
+  await tick()
+  const cleared = view()
+  assert.notEqual(cleared.mode, 'message', 'opened: cleared')
+
+  await open(thread)
+  for (const p of [{}, { reason: 'threads', chatId: THREAD, botId: 'manager', role: 'assistant' }]) {
+    controller.refreshComposer(p)
+    t.mock.timers.tick(I.MANAGER_REFRESH_MS)
+    await answer(thread)
+  }
+  assert.equal(feed.asked, 4)
+  ipc.emit('cma-island:collapse', win)
+  await tick()
+  assert.deepEqual(view(), cleared, 'still cleared: the indicator does not come back')
   controller.destroy()
 })
 
