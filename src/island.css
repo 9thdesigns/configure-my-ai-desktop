@@ -635,6 +635,32 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .compose-typing span { opacity: 0.6; transform: none; }
 }
+/* The turn in flight under the typing bubble (chat-format.js stepNodes, the
+   same as the dock's quick chat): its steps in order and the model as a
+   caption, inside the lines box, so the island grows with it only as the
+   session does, up to the box's 240px, then it scrolls. */
+.compose-steps {
+  align-self: flex-start;
+  max-width: calc(85% - var(--bubble-tail-w));
+  margin-left: var(--bubble-tail-w);
+  padding: 0 4px;
+  color: var(--chat-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.working-step-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.working-step { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.working-step-dot { flex: none; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; opacity: 0.7; }
+.working-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.working-step.is-done .working-step-dot { background: currentColor; border-color: transparent; }
+.working-step.is-active { color: var(--chat-ink); }
+.working-step.is-active .working-step-dot { background: var(--bubble-user-bg); border-color: transparent; opacity: 1; animation: working-step-pulse 1.6s ease-in-out infinite; }
+.working-step.is-pending .working-step-label { opacity: 0.7; }
+.working-model { margin: 2px 0 0; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes working-step-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) {
+  .working-step.is-active .working-step-dot { animation: none; }
+}
 @keyframes compose-dot { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
 
 .compose-open:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; }

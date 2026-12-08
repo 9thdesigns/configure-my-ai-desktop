@@ -1207,6 +1207,7 @@
   // the server's copy of such a message the same body, so they match up).
   const SCREENSHOT_ONLY_BODY = 'Shared my screen'
   const rows = new Map() // row key -> <li>
+  const stepsSig = new WeakMap() // the steps row -> what it shows
   let rowsBot = null // whose thread the rows are
   let thread = [] // the messages on screen, oldest first
   let outbox = [] // the user's sends not yet confirmed: { key, body, failed }
@@ -1269,6 +1270,7 @@
       if (row.getAttribute('aria-label') !== label) row.setAttribute('aria-label', label)
       return
     }
+    if (item.kind === 'steps') return paintSteps(row, item)
     if (item.kind === 'separator') {
       setClass(row, 'time-sep')
       return setRowText(row, item.text)
@@ -1289,6 +1291,17 @@
     }
     setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot'].filter(Boolean).join(' '))
     setRowText(row, item.body)
+  }
+
+  // The turn in flight under the typing bubble: its steps in order (a dot
+  // for done / in progress / not started, then the label) and the model as
+  // a caption. Text only; rebuilt only when something in it changed.
+  function paintSteps (row, item) {
+    const sig = JSON.stringify([item.steps, item.model])
+    if (row.className === 'working-steps' && stepsSig.get(row) === sig) return
+    stepsSig.set(row, sig)
+    setClass(row, 'working-steps')
+    row.replaceChildren(...format.stepNodes(item, el))
   }
 
   // The server's window of messages, joined onto what is on screen: what it
@@ -1345,7 +1358,7 @@
     // The typing bubble while a reply is on its way or the bot is working
     // on an answer; "Working on …" under it.
     const typing = botById(layout.botId)?.mood === 'working'
-    const items = format.threadItems(thread, { outbox, runningWork: conversation.running_work, replyingAfter, typing })
+    const items = format.threadItems(thread, { outbox, runningWork: conversation.running_work, replyingAfter, typing, working: conversation.working })
     const keys = new Set(items.map((item) => item.key))
 
     // Something kept on screen, to hold the view still if rows above it go.

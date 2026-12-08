@@ -125,6 +125,8 @@ function liveReply (live) {
 //              streaming while it is still being written)
 //   error    — 'send' (it didn't go) | 'timeout' (no reply yet; open the app)
 //   fresh    — "New session" was pressed: the next send starts a new thread
+//   working  — the turn in flight, when the server says ({ steps, model },
+//              text already capped by widget-chat.js); shown under the dots
 function composerView ({ manager, conversation, sent = null, awaiting = false, error = null, live = null, fresh = false }) {
   return {
     manager: manager || { id: MANAGER_ID, name: 'Manager', avatar_url: null, avatar_color: null, avatar_shape: 'rounded' },
@@ -134,6 +136,7 @@ function composerView ({ manager, conversation, sent = null, awaiting = false, e
     reply: sent ? liveReply(live) || replyTo(sent, conversation) : null,
     error: ['send', 'timeout'].includes(error) ? error : null,
     fresh: Boolean(fresh),
+    ...(conversation && conversation.working ? { working: conversation.working } : {}),
   }
 }
 
