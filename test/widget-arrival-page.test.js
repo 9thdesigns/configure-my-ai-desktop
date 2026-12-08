@@ -187,7 +187,7 @@ pageTest('reduced motion: no nudge; the pill fades in and out', async (page) => 
   assert.equal(a.duration, 150)
 }, { reducedMotion: 'reduce' })
 
-pageTest('in an open chat: a new bubble rises 8px, unblurring, over 340ms; a working bot shows the iOS typing bubble (15px dots, .9s, .3s apart)', async (page) => {
+pageTest('in an open chat: a new bubble rises 8px, unblurring, over 340ms; a working bot shows the working row and the typing bubble (6px dots, 1.4s, -.32s/-.16s/0)', async (page) => {
   await page.evaluate((l) => window.__cma.layout({ ...l, expanded: true, botId: 'bot-1', popoverHeight: 520 }), LAYOUT)
   await page.evaluate(() => window.__cma.conversation({ bot_id: 'bot-1', history: true, pending: null, messages: [{ id: 'a', role: 'assistant', body: 'Hello', created_at: new Date().toISOString() }] }))
   const s = await page.evaluate(() => { const m = getComputedStyle(document.querySelector('.message')); return { name: m.animationName, dur: m.animationDuration } })
@@ -198,8 +198,10 @@ pageTest('in an open chat: a new bubble rises 8px, unblurring, over 340ms; a wor
   assert.equal(kf.opacity, '0')
   await page.evaluate((bots) => window.__cma.state({ bots: bots.map((b) => (b.id === 'bot-1' ? { ...b, mood: 'working' } : b)), candidates: [], focused_bot_id: null, workspace: null }), BOTS)
   const dots = await page.evaluate(() => [...document.querySelectorAll('.typing i')].map((i) => { const c = getComputedStyle(i); return [i.offsetWidth, c.animationDuration, c.animationDelay] }))
-  assert.deepEqual(dots, [[15, '0.9s', '0s'], [15, '0.9s', '0.3s'], [15, '0.9s', '0.6s']])
+  assert.deepEqual(dots, [[6, '1.4s', '-0.32s'], [6, '1.4s', '-0.16s'], [6, '1.4s', '0s']])
   assert.equal(await page.evaluate(() => document.querySelector('[data-role="messages"]').lastElementChild.className), 'typing', 'last in the thread')
+  assert.equal(await page.evaluate(() => document.querySelector('[data-role="messages"]').lastElementChild.previousElementSibling.className), 'working-row', 'the working row right over it')
   await page.evaluate((bots) => window.__cma.state({ bots, candidates: [], focused_bot_id: null, workspace: null }), BOTS)
   assert.equal(await page.locator('.typing').count(), 0, 'gone when it stops working')
+  assert.equal(await page.locator('.working-row').count(), 0, 'and the row with it')
 }, { width: EXPANDED_WIDTH })

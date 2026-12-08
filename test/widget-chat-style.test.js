@@ -232,46 +232,63 @@ pageTest('placeholder, reduced motion: one still, fitted line with "…"; no typ
   assert.deepEqual(await frame(page), first, 'it never changes')
 })
 
-pageTest('bubbles: tight within a run, roomy on a change of sender, inner corners squared off', async (page) => {
+pageTest('bubbles (Grok Bot): 4px in a run, 16px between runs, 6px joined corners on the speaker\'s side only, 15/22, 7px 12px', async (page) => {
   await openChat(page)
   const sel = (id) => `[data-message-id="${id}"]`
   assert.equal(await gap(page, sel('a'), sel('b')), 4, 'same sender: --bubble-gap-same')
-  assert.equal(await gap(page, sel('b'), sel('c')), 12, 'sender change: --bubble-gap-change (12px, as on the web)')
+  assert.equal(await gap(page, sel('b'), sel('c')), 16, 'between runs: --bubble-gap-change')
   assert.equal(await gap(page, sel('c'), sel('d')), 4)
-  const a = await style(page, sel('a'), ['border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius'])
-  const b = await style(page, sel('b'), ['border-top-right-radius', 'border-bottom-right-radius'])
-  assert.deepEqual(a, { 'border-top-right-radius': '18px', 'border-bottom-right-radius': '5px', 'border-bottom-left-radius': '18px' })
-  assert.deepEqual(b, { 'border-top-right-radius': '5px', 'border-bottom-right-radius': '0px' }, 'the last of a run: square where the tail joins')
-  const c = await style(page, sel('c'), ['border-top-left-radius', 'border-bottom-left-radius'])
-  assert.deepEqual(c, { 'border-top-left-radius': '18px', 'border-bottom-left-radius': '5px' })
-  const font = await style(page, sel('c'), ['font-family', 'font-size', 'line-height'])
+  const corners = ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius']
+  assert.deepEqual(Object.values(await style(page, sel('a'), corners)), ['18px', '18px', '6px', '18px'], 'first of a run: joined below, on the right')
+  assert.deepEqual(Object.values(await style(page, sel('b'), corners)), ['18px', '6px', '18px', '18px'], 'last of a run: joined above, round below (no tail)')
+  assert.deepEqual(Object.values(await style(page, sel('c'), corners)), ['18px', '18px', '18px', '6px'], 'the reply: joined on the left only')
+  assert.deepEqual(Object.values(await style(page, sel('d'), corners)), ['6px', '18px', '18px', '18px'])
+  const font = await style(page, sel('c'), ['font-family', 'font-size', 'line-height', 'font-weight', 'padding-top', 'padding-left'])
   assert.match(font['font-family'], /^Inter/)
-  assert.equal(font['font-size'], '14px')
+  assert.deepEqual([font['font-size'], font['line-height'], font['font-weight'], font['padding-top'], font['padding-left']], ['15px', '22px', '400', '7px', '12px'])
+  assert.equal(Math.round((await box(page, sel('c'))).height), 36, 'a one-line bubble is 36px tall')
 })
 
-pageTest('iMessage tails: on the last bubble of a run only, in an 8px margin on the speaker\'s side, in the bubble\'s fill', async (page) => {
+pageTest('no tails: no ::after on any bubble, no margin for one, the bubble against the column edge', async (page) => {
   await openChat(page)
-  const tail = (id) => page.$eval(`[data-message-id="${id}"]`, (n) => {
-    const s = getComputedStyle(n, '::after')
-    const b = n.getBoundingClientRect()
-    return { content: s.content, width: s.width, height: s.height, left: s.left, right: s.right, bg: s.backgroundColor, own: getComputedStyle(n).backgroundColor, ml: getComputedStyle(n).marginLeft, mr: getComputedStyle(n).marginRight, mask: s.maskImage || s.webkitMaskImage, edge: [b.left, b.right] }
-  })
-  const [a, b, d, e, f] = await Promise.all(['a', 'b', 'd', 'e', 'f'].map(tail))
-  assert.equal(a.content, 'none', 'not on a bubble the run goes on from')
-  for (const t of [b, f]) {
-    assert.deepEqual([t.content, t.width, t.height, t.right, t.bg], ['""', '8px', '16px', '-8px', t.own], 'yours: out of the bottom right')
-    assert.match(t.mask, /radial-gradient\(100% 85% at 100% 0(px)?,/)
+  const look = (id) => page.$eval(`[data-message-id="${id}"]`, (n) => ({ after: getComputedStyle(n, '::after').content, ml: getComputedStyle(n).marginLeft, mr: getComputedStyle(n).marginRight }))
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
+    const t = await look(id)
+    assert.equal(t.after, 'none', `${id}: no tail`)
+    assert.deepEqual([t.ml, t.mr], ['0px', '0px'], `${id}: no tail margin`)
   }
-  for (const t of [d, e]) {
-    assert.deepEqual([t.content, t.width, t.left, t.bg], ['""', '8px', '-8px', t.own], 'the reply: out of the bottom left')
-    assert.match(t.mask, /radial-gradient\(100% 85% at 0(px)? 0(px)?,/)
-  }
-  assert.deepEqual([a.mr, b.mr, f.mr], ['8px', '8px', '8px'], 'every one of yours keeps the margin, so a run stays aligned')
-  assert.equal(a.edge[1], b.edge[1])
-  assert.deepEqual([d.ml, e.ml], ['8px', '8px'])
 })
 
-pageTest('the typing bubble: three 15px dots in a lone received bubble with its tail, labelled, no visible "Replying…"', async (page) => {
+pageTest('the finish: a specular gradient over the fill and half-pixel inset highlights and hairline, on both sides', async (page) => {
+  await openChat(page)
+  const fin = (id) => style(page, `[data-message-id="${id}"]`, ['background-image', 'box-shadow'])
+  const reply = await fin('c')
+  assert.match(reply['background-image'], /^linear-gradient\(rgba\(255, 255, 255, 0\.16\d*\), rgba\(0, 0, 0, 0\)\)$/)
+  assert.match(reply['box-shadow'], /inset/)
+  assert.equal((reply['box-shadow'].match(/inset/g) || []).length, 3)
+  const mine = await fin('a')
+  assert.match(mine['background-image'], /^linear-gradient\(rgba\(255, 255, 255, 0\.0[56]\d*\), rgba\(0, 0, 0, 0\)\)$/)
+  assert.equal((mine['box-shadow'].match(/inset/g) || []).length, 3)
+})
+
+pageTest('max width: min(80%, 560px, 100% - 82px) for every bubble', async (page) => {
+  const long = 'word '.repeat(120)
+  await openChat(page, conv([msg('a', 'user', 0, long), msg('b', 'assistant', 1, long)]))
+  const col = await page.$eval('[data-role="messages"]', (n) => { const s = getComputedStyle(n); return n.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) })
+  const want = Math.min(col * 0.8, 560, col - 82)
+  for (const id of ['a', 'b']) assert.ok(Math.abs((await box(page, `[data-message-id="${id}"]`)).width - want) <= 1, `${id}: ${want}`)
+})
+
+pageTest('one or two characters: a round 36px bubble; emoji alone: no bubble, 32/38', async (page) => {
+  await openChat(page, conv([msg('a', 'user', 0, 'ok'), msg('b', 'assistant', 1, '👍')]))
+  const a = await box(page, '[data-message-id="a"]')
+  assert.ok(a.width >= 36 && Math.round(a.height) === 36)
+  assert.equal((await style(page, '[data-message-id="a"]', ['text-align']))['text-align'], 'center')
+  const e = await style(page, '[data-message-id="b"]', ['background-color', 'font-size', 'line-height', 'padding-top'])
+  assert.deepEqual(e, { 'background-color': 'rgba(0, 0, 0, 0)', 'font-size': '32px', 'line-height': '38px', 'padding-top': '0px' })
+})
+
+pageTest('the typing bubble: a reply bubble (7px 12px, 36px tall, no tail) with three 6px dots 4px apart, hopping over 1.4s', async (page) => {
   await openChat(page, conv(THREAD), { ...BOT, mood: 'working' })
   const row = page.locator('.typing')
   assert.equal(await row.count(), 1)
@@ -280,20 +297,24 @@ pageTest('the typing bubble: three 15px dots in a lone received bubble with its 
   assert.equal(await row.locator('i').count(), 3, 'three dots')
   assert.equal((await row.textContent()).trim(), '', 'no word beside the dots')
   assert.doesNotMatch(await page.$eval('[data-role="messages"]', (n) => n.innerText), /Replying|Typing/)
-  const s = await style(page, '.typing', ['background-color', 'min-height', 'padding-left', 'padding-right', 'column-gap', 'border-bottom-left-radius', 'border-top-left-radius'])
-  assert.deepEqual(s, { 'background-color': 'rgb(229, 229, 234)', 'min-height': '38px', 'padding-left': '17px', 'padding-right': '17px', 'column-gap': '5px', 'border-bottom-left-radius': '0px', 'border-top-left-radius': '18px' })
-  assert.equal(await page.$eval('.typing', (n) => getComputedStyle(n, '::after').content), '""', 'it shows the tail')
-  const dot = await style(page, '.typing i', ['width', 'height', 'background-color', 'animation-duration', 'animation-timing-function'])
-  assert.deepEqual(dot, { width: '15px', height: '15px', 'background-color': 'rgb(170, 170, 170)', 'animation-duration': '0.9s', 'animation-timing-function': 'ease-in-out' })
+  const reply = await style(page, '.message.is-assistant', ['background-color', 'background-image', 'box-shadow'])
+  const s = await style(page, '.typing', ['background-color', 'background-image', 'box-shadow', 'padding-top', 'padding-left', 'padding-right', 'column-gap', 'border-bottom-left-radius', 'border-top-left-radius', 'min-height', 'min-width'])
+  assert.deepEqual([s['background-color'], s['background-image'], s['box-shadow']], Object.values(reply), 'the reply bubble\'s fill and finish')
+  assert.deepEqual([s['padding-top'], s['padding-left'], s['padding-right'], s['column-gap'], s['border-bottom-left-radius'], s['border-top-left-radius'], s['min-height'], s['min-width']], ['7px', '12px', '12px', '4px', '18px', '18px', 'auto', 'auto'])
+  assert.equal(await page.$eval('.typing', (n) => getComputedStyle(n, '::after').content), 'none', 'no tail')
+  const dot = await style(page, '.typing i', ['width', 'height', 'background-color', 'animation-name', 'animation-duration', 'animation-timing-function', 'animation-iteration-count', 'animation-fill-mode'])
+  assert.deepEqual(dot, { width: '6px', height: '6px', 'background-color': 'rgba(28, 28, 28, 0.56)', 'animation-name': 'typing-hop', 'animation-duration': '1.4s', 'animation-timing-function': 'ease-in-out', 'animation-iteration-count': 'infinite', 'animation-fill-mode': 'both' })
+  assert.deepEqual(await page.$$eval('.typing i', (n) => n.map((i) => getComputedStyle(i).animationDelay)), ['-0.32s', '-0.16s', '0s'])
   const b = await box(page, '.typing')
-  assert.equal(Math.round(b.height), 38)
-  assert.equal(Math.round(b.width), 89, 'about the pen\'s 90x38')
+  assert.equal(Math.round(b.height), 36)
+  assert.ok(Math.abs(b.width - 50) <= 2, `about 50px wide (${b.width})`)
 })
 
-pageTest('the typing bubble, reduced motion: the dots hold still at .6', async (page) => {
+pageTest('the typing bubble, reduced motion: opacity only, .35 to 1 over 1.6s, no hop', async (page) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await openChat(page, conv(THREAD), { ...BOT, mood: 'working' })
-  assert.deepEqual(await style(page, '.typing i', ['animation-name', 'opacity']), { 'animation-name': 'none', opacity: '0.6' })
+  assert.deepEqual(await style(page, '.typing i', ['animation-name', 'animation-duration', 'transform']), { 'animation-name': 'typing-fade', 'animation-duration': '1.6s', transform: 'none' })
+  assert.deepEqual(await page.$$eval('.typing i', (n) => n.map((i) => getComputedStyle(i).animationDelay)), ['0s', '-1.07s', '-0.53s'])
 })
 
 pageTest('the web app\'s token sheet overrides the bundled values', async (page) => {
@@ -304,12 +325,13 @@ pageTest('the web app\'s token sheet overrides the bundled values', async (page)
   assert.equal((await style(page, '[data-message-id="a"]', ['border-top-right-radius']))['border-top-right-radius'], '20px')
 })
 
-for (const [scheme, user, bot, shell, line, ink, focus] of [['light', 'rgb(0, 113, 227)', 'rgb(229, 229, 234)', 'rgb(255, 255, 255)', 'rgba(10, 10, 10, 0.08)', 'rgb(35, 29, 27)', 'rgba(88, 150, 227, 0.47)'], ['dark', 'rgb(0, 113, 227)', 'rgb(38, 38, 42)', 'rgb(37, 37, 37)', 'rgba(255, 255, 255, 0.1)', 'rgba(255, 255, 255, 0.82)', 'rgba(116, 176, 251, 0.48)']]) {
+for (const [scheme, user, userInk, bot, botInk, shell, line, ink, focus] of [['light', 'rgb(28, 28, 28)', 'rgb(255, 255, 255)', 'rgba(28, 28, 28, 0.06)', 'rgb(28, 28, 28)', 'rgb(255, 255, 255)', 'rgba(10, 10, 10, 0.08)', 'rgb(35, 29, 27)', 'rgba(88, 150, 227, 0.47)'], ['dark', 'rgba(245, 245, 245, 0.18)', 'rgb(245, 245, 245)', 'rgba(245, 245, 245, 0.04)', 'rgb(245, 245, 245)', 'rgb(37, 37, 37)', 'rgba(255, 255, 255, 0.1)', 'rgba(255, 255, 255, 0.82)', 'rgba(116, 176, 251, 0.48)']]) {
   pageTest(`${scheme}: bubbles, composer and send take the ${scheme} tokens`, async (page) => {
     await openChat(page)
     assert.equal((await style(page, '.message.is-user', ['background-color']))['background-color'], user)
-    assert.equal((await style(page, '.message.is-user', ['color']))['color'], 'rgb(255, 255, 255)', 'white ink on the blue, light and dark')
+    assert.equal((await style(page, '.message.is-user', ['color']))['color'], userInk, 'D1: near-black (dark: a light wash) with white / light ink')
     assert.equal((await style(page, '.message.is-assistant', ['background-color']))['background-color'], bot)
+    assert.equal((await style(page, '.message.is-assistant', ['color']))['color'], botInk)
     await page.evaluate(() => document.activeElement && document.activeElement.blur())
     await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))))
     const pill = await style(page, '.composer-pill', ['background-color', 'border-top-color', 'box-shadow'])

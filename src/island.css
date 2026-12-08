@@ -433,25 +433,34 @@ button { font: inherit; color: inherit; cursor: pointer; }
   --chat-line-height: 20px;
   --chat-ink: #f5f4f2;
   --chat-muted: #a39e9a;
-  /* iMessage, dark: yours blue with white ink, the Manager's solid grey,
-     an 8px tail; the iOS typing bubble's dots (widget.css has the same). */
-  --bubble-user-bg: #0071e3;
-  --bubble-user-ink: #ffffff;
-  --bubble-bot-bg: #26262a;
+  /* Grok Bot's chat, dark (widget.css has the light and dark values): 15/22
+     bubbles, 7px 12px, 18px corners joined to 6px on the speaker's side, no
+     tail; yours a 18% wash with light ink, the Manager's a 4% wash; the
+     finish; the typing bubble's 6px dots. */
+  --bubble-font: 15px;
+  --bubble-leading: 22px;
+  --bubble-user-bg: #f5f5f52e;
+  --bubble-user-ink: #f5f5f5;
+  --bubble-bot-bg: #f5f5f50a;
+  --bubble-bot-ink: #f5f5f5;
   --bubble-reply-bg: var(--bubble-bot-bg);
+  --bubble-spec-reply: #ffffff08;
+  --bubble-spec-user: #ffffff03;
+  --bubble-hair: #f5f5f50a;
   --bubble-radius: 18px;
-  --bubble-radius-grouped: 5px;
+  --bubble-join: 6px;
+  --bubble-radius-grouped: var(--bubble-join);
   --bubble-pad-x: 12px;
-  --bubble-pad-y: 8px;
-  --bubble-tail-w: 8px;
-  --typing-dot-size: 15px;
-  --typing-dot-gap: 5px;
-  --typing-pad-x: 17px;
-  --typing-h: 38px;
-  --typing-dot-ink: #8e8e93;
-  --typing-dur: 0.9s;
-  --typing-step: 0.3s;
-  --typing-lo: 0.3;
+  --bubble-pad-y: 7px;
+  --bubble-max: min(80%, 560px, calc(100% - 82px));
+  --bubble-gap-same: 4px;
+  --bubble-gap-change: 16px;
+  --typing-dot-size: 6px;
+  --typing-dot-gap: 4px;
+  --typing-dot-ink: #f5f5f58a;
+  --typing-dur: 1.4s;
+  --typing-lo: 0.35;
+  --typing-hop: -2px;
 }
 
 .compose { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -495,66 +504,47 @@ button { font: inherit; color: inherit; cursor: pointer; }
    is 40% of the window's tallest (440px), not of the viewport. */
 .compose { --composer-field-max: 176px; }
 /* Nothing is clamped: every message whole, line breaks kept, and the session
-   scrolls inside the lines box. iMessage: yours on the right in blue, the
-   Manager's on the left in the received grey; 4px apart in a run, 12px on a
-   change of speaker, the inner corners joined (5px) while a run goes on, and
-   the tail (a masked ::after in the bubble's fill, in an 8px margin every
-   bubble keeps) on the last of a run, whose corner on that side goes square.
-   Runs are marked by island-view.js (is-group-start / is-group-end, the
-   classes chat-format.js gives the dock's bubbles). 85% wide at most (the
-   dock keeps 75%); a reply with a code block or a table takes the full width. */
-.compose-lines { gap: 4px; }
+   scrolls inside the lines box. Grok Bot's bubbles (widget.css .message has
+   the same): yours on the right, the Manager's reply on the left as a reply
+   bubble; 4px apart in a run, 16px between runs, the corners joined to 6px
+   on the speaker's side only while a run goes on, no tail, the finish on
+   both. Runs are marked by island-view.js (is-group-start / is-group-end,
+   the classes chat-format.js gives the dock's bubbles). Every bubble, a
+   reply with a code block or a table too, at most --bubble-max wide. */
+.compose-lines { gap: var(--bubble-gap-same); }
 .compose-line { position: relative; margin: 0; display: block; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--chat-ink); }
 .compose-line:is(.is-sent, .is-mine, .is-reply, .is-theirs) {
-  max-width: calc(85% - var(--bubble-tail-w));
+  max-width: var(--bubble-max);
   padding: var(--bubble-pad-y) var(--bubble-pad-x);
   border-radius: var(--bubble-radius);
+  font-size: var(--bubble-font);
+  line-height: var(--bubble-leading);
+  font-weight: 400;
+  letter-spacing: 0;
+  box-shadow: inset 0 0.5px 0 var(--bubble-spec-reply), inset 0 -0.5px 0 var(--bubble-spec-reply), inset 0 0 0 0.5px var(--bubble-hair);
 }
-.compose-line:is(.is-sent, .is-mine, .is-reply, .is-theirs).is-rich { max-width: calc(100% - var(--bubble-tail-w)); }
 .compose-line:is(.is-sent, .is-mine) {
   align-self: flex-end;
-  margin-right: var(--bubble-tail-w);
-  background: var(--bubble-user-bg);
+  background-color: var(--bubble-user-bg);
+  background-image: linear-gradient(to bottom, var(--bubble-spec-user), transparent);
   color: var(--bubble-user-ink);
 }
 .compose-line:is(.is-reply, .is-theirs) {
   align-self: flex-start;
-  margin-left: var(--bubble-tail-w);
-  background: var(--bubble-reply-bg, var(--bubble-bot-bg));
-  color: var(--chat-ink);
+  background-color: var(--bubble-reply-bg, var(--bubble-bot-bg));
+  background-image: linear-gradient(to bottom, var(--bubble-spec-reply), transparent);
+  color: var(--bubble-bot-ink, var(--chat-ink));
 }
-/* A change of speaker: 12px (the 4px gap and 8px more). */
+.compose-line:is(.is-sent, .is-mine, .is-reply, .is-theirs).is-short { min-width: 36px; text-align: center; }
+.compose-line:is(.is-sent, .is-mine, .is-reply, .is-theirs).is-emoji { background: none; box-shadow: none; padding: 0; font-size: 32px; line-height: 38px; }
+/* A change of speaker: 16px (the 4px gap and 12px more). */
 .compose-line.is-group-end + .compose-line.is-group-start,
-.compose-line:is(.is-sent, .is-mine) + .compose-typing { margin-top: 8px; }
-/* Joined corners within a run. */
-.compose-line:is(.is-sent, .is-mine):not(.is-group-start) { border-top-right-radius: var(--bubble-radius-grouped); }
-.compose-line:is(.is-sent, .is-mine):not(.is-group-end) { border-bottom-right-radius: var(--bubble-radius-grouped); }
-.compose-line:is(.is-reply, .is-theirs):not(.is-group-start) { border-top-left-radius: var(--bubble-radius-grouped); }
-.compose-line:is(.is-reply, .is-theirs):not(.is-group-end) { border-bottom-left-radius: var(--bubble-radius-grouped); }
-/* The last of a run: the tail. */
-.compose-line:is(.is-sent, .is-mine).is-group-end { border-bottom-right-radius: 0; }
-.compose-line:is(.is-reply, .is-theirs).is-group-end { border-bottom-left-radius: 0; }
-.compose-line:is(.is-sent, .is-mine).is-group-end::after,
-.compose-line:is(.is-reply, .is-theirs).is-group-end::after,
-.compose-typing::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  width: var(--bubble-tail-w);
-  height: 16px;
-  background: inherit;
-}
-.compose-line:is(.is-sent, .is-mine).is-group-end::after {
-  right: calc(-1 * var(--bubble-tail-w));
-  -webkit-mask: radial-gradient(100% 85% at 100% 0, #0000 97%, #000 100%);
-          mask: radial-gradient(100% 85% at 100% 0, #0000 97%, #000 100%);
-}
-.compose-line:is(.is-reply, .is-theirs).is-group-end::after,
-.compose-typing::after {
-  left: calc(-1 * var(--bubble-tail-w));
-  -webkit-mask: radial-gradient(100% 85% at 0 0, #0000 97%, #000 100%);
-          mask: radial-gradient(100% 85% at 0 0, #0000 97%, #000 100%);
-}
+.compose-line:is(.is-sent, .is-mine) + .compose-work { margin-top: calc(var(--bubble-gap-change) - var(--bubble-gap-same)); }
+/* Joined corners within a run, on the speaker's side only. */
+.compose-line:is(.is-sent, .is-mine):not(.is-group-start) { border-top-right-radius: var(--bubble-join); }
+.compose-line:is(.is-sent, .is-mine):not(.is-group-end) { border-bottom-right-radius: var(--bubble-join); }
+.compose-line:is(.is-reply, .is-theirs):not(.is-group-start) { border-top-left-radius: var(--bubble-join); }
+.compose-line:is(.is-reply, .is-theirs):not(.is-group-end) { border-bottom-left-radius: var(--bubble-join); }
 
 /* Under the chat, above the composer: this session in the app, and Reset. */
 .compose-session { display: flex; align-items: center; gap: 6px; font-size: 11px; line-height: 14px; color: var(--chat-muted); }
@@ -607,9 +597,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .compose-line.is-error { color: #ff8a8d; align-self: stretch; }
 /* A reply about to be revealed is empty for a frame: no empty bubble. */
 .compose-line.is-reply:empty { display: none; }
-/* A reply on its way: iOS's typing bubble — a lone received bubble with its
-   tail, three 15px dots 5px apart breathing from .3 to full and back, .3s
-   apart (widget.css .typing has the same). */
+/* A reply on its way: the typing bubble IS a reply bubble (the same fill
+   and finish, 7px 12px, 36px tall, no tail) with three 6px dots 4px apart
+   hopping 2px over 1.4s, -.32s / -.16s / 0 apart (widget.css .typing has
+   the same). Reduced motion: opacity only, .35 <-> 1 over 1.6s. */
 .compose-typing {
   position: relative;
   align-self: flex-start;
@@ -617,12 +608,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   align-items: center;
   gap: var(--typing-dot-gap);
   box-sizing: border-box;
-  min-height: var(--typing-h);
-  margin-left: var(--bubble-tail-w);
-  padding: 0 var(--typing-pad-x);
-  border-radius: var(--bubble-radius) var(--bubble-radius) var(--bubble-radius) 0;
-  background: var(--bubble-reply-bg, var(--bubble-bot-bg));
+  padding: var(--bubble-pad-y) var(--bubble-pad-x);
+  border-radius: var(--bubble-radius);
+  background-color: var(--bubble-reply-bg, var(--bubble-bot-bg));
+  background-image: linear-gradient(to bottom, var(--bubble-spec-reply), transparent);
+  box-shadow: inset 0 0.5px 0 var(--bubble-spec-reply), inset 0 -0.5px 0 var(--bubble-spec-reply), inset 0 0 0 0.5px var(--bubble-hair);
 }
+.compose-typing::before { content: ""; height: var(--bubble-leading); width: 0; margin-right: calc(-1 * var(--typing-dot-gap)); }
 .compose-typing span {
   flex: 0 0 auto;
   width: var(--typing-dot-size);
@@ -630,42 +622,76 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border-radius: 50%;
   background: var(--typing-dot-ink);
   opacity: var(--typing-lo);
-  animation: compose-typing-dot var(--typing-dur) ease-in-out infinite;
+  animation: typing-hop var(--typing-dur) ease-in-out infinite both;
+  animation-delay: -0.32s;
 }
-.compose-typing span:nth-child(2) { animation-delay: var(--typing-step); }
-.compose-typing span:nth-child(3) { animation-delay: calc(2 * var(--typing-step)); }
-@keyframes compose-typing-dot {
-  0%, 100% { opacity: var(--typing-lo); transform: scale(0.9); }
-  50% { opacity: 1; transform: scale(1); }
+.compose-typing span:nth-child(2) { animation-delay: -0.16s; }
+.compose-typing span:nth-child(3) { animation-delay: 0s; }
+@keyframes typing-hop {
+  0%, 60%, 100% { opacity: var(--typing-lo); transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(var(--typing-hop)); }
+}
+@keyframes typing-fade {
+  0%, 100% { opacity: var(--typing-lo); }
+  50% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .compose-typing span { opacity: 0.6; transform: none; }
+  .compose-typing span { animation: typing-fade 1.6s ease-in-out infinite both; animation-delay: 0s; transform: none; }
+  .compose-typing span:nth-child(2) { animation-delay: -1.07s; }
+  .compose-typing span:nth-child(3) { animation-delay: -0.53s; }
 }
-/* The turn in flight under the typing bubble (chat-format.js stepNodes, the
-   same as the dock's quick chat): its steps in order and the model as a
-   caption, inside the lines box, so the island grows with it only as the
-   session does, up to the box's 240px, then it scrolls. */
-.compose-steps {
-  align-self: flex-start;
-  max-width: calc(85% - var(--bubble-tail-w));
-  margin-left: var(--bubble-tail-w);
-  padding: 0 4px;
-  color: var(--chat-muted);
+/* The working row over the dots (chat-format.js workingLine; the dock's
+   .working-row is the same): the Manager's face (28px, popping in), ONE
+   status line — the current step only, 15/22, shimmering, cut short —
+   then the time since it began (tertiary, tabular, after 10s) and the
+   model, tertiary, after the clock. No bubble around it. A new step
+   re-keys the line: it rises 4px in over .18s. */
+.compose-work {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  min-width: 0;
+  color: var(--chat-ink);
+  font-size: var(--bubble-font);
+  line-height: var(--bubble-leading);
+  transform-origin: 0 50%;
+  animation: working-row-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.compose-work .avatar {
+  flex: none;
+  --face: 28px;
+  --cfa-size: 28px;
+  width: 28px;
+  height: 28px;
   font-size: 11px;
-  line-height: 16px;
+  animation: working-avatar-in 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.working-step-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.working-step { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.working-step-dot { flex: none; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; opacity: 0.7; }
-.working-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.working-step.is-done .working-step-dot { background: currentColor; border-color: transparent; }
-.working-step.is-active { color: var(--chat-ink); }
-.working-step.is-active .working-step-dot { background: var(--bubble-user-bg); border-color: transparent; opacity: 1; animation: working-step-pulse 1.6s ease-in-out infinite; }
-.working-step.is-pending .working-step-label { opacity: 0.7; }
-.working-model { margin: 2px 0 0; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@keyframes working-step-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.working-line {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  background: linear-gradient(90deg, currentColor 0%, currentColor 40%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 60%, currentColor 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+          background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: working-line-in 0.18s cubic-bezier(0.22, 1, 0.36, 1), working-shimmer 2.2s linear infinite;
+}
+.working-elapsed, .working-model { flex: none; color: var(--chat-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.working-elapsed[hidden] { display: none; }
+.working-model { flex: 0 1 auto; min-width: 0; max-width: 35%; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+@keyframes working-row-in { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes working-avatar-in { from { transform: scale(0.6); } to { transform: none; } }
+@keyframes working-line-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes working-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .working-step.is-active .working-step-dot { animation: none; }
+  .compose-work, .compose-work .avatar { animation: none; }
+  .working-line { animation: none; -webkit-text-fill-color: currentColor; background: none; }
 }
 @keyframes compose-dot { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
 

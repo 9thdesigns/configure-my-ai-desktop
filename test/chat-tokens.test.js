@@ -8,7 +8,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { sanitizeChatTokens, validChatCssUrl, TOKENS, MAX_BYTES } = require('../src/chat-tokens')
+const { sanitizeChatTokens, validChatCssUrl, TOKENS, RETIRED, MAX_BYTES } = require('../src/chat-tokens')
 const { createAvatarCssCache } = require('../src/avatar-css')
 const { widgetStateFrom } = require('../src/widget-state')
 const fixture = require('./fixtures/widget.json')
@@ -66,15 +66,22 @@ test('a sheet without a known token, unbalanced, empty or too big is refused', (
   assert.match(sanitizeChatTokens(':root { --bubble-radius: 20px; --new-token: 3px; }'), /--new-token: 3px/)
 })
 
-test('the iMessage bubble and iOS typing tokens are in the feed', () => {
-  for (const name of ['--bubble-tail-w', '--bubble-reply-bg', '--typing-dot-size', '--typing-dot-gap', '--typing-pad-x', '--typing-h', '--typing-dot-ink', '--typing-dur', '--typing-step', '--typing-lo']) assert.ok(TOKENS.includes(name), name)
-  const css = sanitizeChatTokens(':root { --typing-dot-size: 15px; --typing-dur: .9s; --bubble-reply-bg: #e5e5ea; }')
-  assert.match(css, /--typing-dot-size: 15px; --typing-dur: \.9s; --bubble-reply-bg: #e5e5ea;/)
+test('the Grok Bot bubble and typing tokens are in the feed, and the older names still count', () => {
+  for (const name of ['--bubble-join', '--bubble-max', '--bubble-spec-reply', '--bubble-spec-user', '--bubble-hair', '--typing-hop', '--bubble-leading', '--bubble-font', '--bubble-reply-bg', '--typing-dot-size', '--typing-dot-gap', '--typing-dot-ink', '--typing-dur', '--typing-lo']) assert.ok(TOKENS.includes(name), name)
+  for (const name of RETIRED) assert.ok(TOKENS.includes(name), `${name}: still known`)
+  const css = sanitizeChatTokens(':root { --bubble-max: min(80%, 560px, calc(100% - 82px)); --typing-dot-size: 6px; --typing-dur: 1.4s; --typing-hop: -2px; } @media (prefers-color-scheme: dark) { :root { --bubble-spec-reply: #ffffff08; --bubble-hair: #f5f5f50a; } }')
+  assert.match(css, /--bubble-max: min\(80%, 560px, calc\(100% - 82px\)\); --typing-dot-size: 6px; --typing-dur: 1\.4s; --typing-hop: -2px;/)
+  assert.match(css, /@media \(prefers-color-scheme: dark\) \{ :root \{ --bubble-spec-reply: #ffffff08; --bubble-hair: #f5f5f50a; \} \}/)
+  // A sheet with only the new names is a known sheet, not refused.
+  assert.ok(sanitizeChatTokens(':root { --bubble-join: 6px; }'))
 })
 
-test('every token the widget reads is set in widget.css or composer.css (the bundled fallback)', () => {
+test('every token the widget reads is set in widget.css or composer.css (the bundled fallback); retired ones are not read', () => {
   const css = ['widget.css', 'composer.css'].map((f) => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')).join('\n')
-  for (const name of TOKENS) assert.match(css, new RegExp(`${name}:`), name)
+  for (const name of TOKENS) {
+    if (RETIRED.includes(name)) assert.doesNotMatch(css, new RegExp(`var\\(${name}\\b`), `${name} is no longer read`)
+    else assert.match(css, new RegExp(`${name}:`), name)
+  }
 })
 
 test('the shared cache takes the chat pair: our URL only, sanitised, kept on disk', async () => {

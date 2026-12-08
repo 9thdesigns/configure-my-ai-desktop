@@ -20,13 +20,13 @@
 //   * The iOS typing bubble (labelled "Replying", no visible word) follows a
 //     message the server is answering beside that work, until the next
 //     assistant message arrives; the working line sits under it.
-//   * While a turn is in flight the server may say how it is going
+//   * While the typing bubble shows, the working row sits directly above it
+//     (Grok Bot's): the bot's face, ONE line saying what it is doing now
+//     (the current step only; "Thinking" until a real step exists) and the
+//     model as a caption. The server may say how the turn is going
 //     (`working`: its live line, its steps in order, each done or active,
-//     and the model it runs on). Then the typing bubble shows, and under it
-//     the steps and the model as a small caption, before any working line.
-//     The live line ("Thinking", a phase such as "Loading the model") is the
-//     step in progress when no step is. Without it (an older server, or
-//     nothing in flight) nothing changes.
+//     and the model it runs on); the line is its step in progress (or the
+//     live line, or its latest step). Without it the line is "Thinking".
 
 (function (root, factory) {
   const api = factory()
@@ -44,6 +44,8 @@
   const MAX_STEPS = 8
   const MAX_STEP_LABEL = 120
   const MAX_MODEL = 60
+  // The working row's one line: the current step, at most 60 characters.
+  const MAX_LINE = 60
   const STEP_STATES = ['done', 'active', 'pending']
 
   const time = (value) => {
@@ -76,23 +78,26 @@
   //   { key: 'sep:<id>', kind: 'separator', text }
   //   { key: '<id>', kind: 'message', role, body, groupStart, groupEnd, local? }
   //   { key: 'status', kind: 'status', state: 'delivered' | 'sending' | 'failed', text }
+  //   { key: 'steps', kind: 'steps', line, steps: [{ label, state }], model }
   //   { key: 'typing', kind: 'typing', label: 'Replying' | 'Typing' }
-  //   { key: 'steps', kind: 'steps', steps: [{ label, state }], model }
   //   { key: 'working', kind: 'status', state: 'working', text }
   // messages: the server's, oldest first. outbox: the user's messages not yet
   // confirmed, [{ key, body, failed }]. runningWork: [{ id, title }].
   // replyingAfter: the id of the user's message a send answered "responded"
   // left last. typing: the bot is working on an answer (its mood).
   // working: the server's turn in flight ({ steps, model }), or none.
-  // A reply on its way, or a bot at work on one, is the iOS typing bubble;
-  // its generic word is only its label (aria), never shown. "Working on …"
-  // says something, so it stays, as a caption under the bubble.
+  // A reply on its way, or a bot at work on one, is the working row (the
+  // face and what it is doing now) with the typing bubble under it; the
+  // bubble's generic word is only its label (aria), never shown. "Working
+  // on …" says something, so it stays, as a caption under the bubble.
   function threadItems (messages, options = {}) {
     const items = deliveryItems(messages, options)
     const replying = awaitingReply(messages, options.replyingAfter)
     const working = workingView(options.working)
-    if (replying || options.typing || working) items.push({ key: 'typing', kind: 'typing', label: replying ? 'Replying' : 'Typing' })
-    if (working) items.push({ key: 'steps', kind: 'steps', ...working })
+    if (replying || options.typing || working) {
+      items.push({ key: 'steps', kind: 'steps', line: workingLine(working), ...(working || { steps: [], model: null }) })
+      items.push({ key: 'typing', kind: 'typing', label: replying ? 'Replying' : 'Typing' })
+    }
     const line = workingLabel(options.runningWork)
     if (line) items.push({ key: 'working', kind: 'status', state: 'working', text: line })
     return items
@@ -123,6 +128,26 @@
     if (live && !steps.some((step) => step.state === 'active')) steps.push({ label: live, state: 'active' })
     const model = cut(working.model, MAX_MODEL)
     return steps.length || model ? { steps: steps.slice(-MAX_STEPS), model: model || null } : null
+  }
+
+  // The working row's one line: the step in progress (the newest one, if
+  // several), else the latest step, else "Thinking"; cut to MAX_LINE.
+  function workingLine (view) {
+    const steps = view && Array.isArray(view.steps) ? view.steps : []
+    const active = steps.filter((step) => step.state === 'active').at(-1)
+    const step = active || steps.filter((s) => s.state !== 'pending').at(-1) || steps.at(-1)
+    return cut(step ? step.label : '', MAX_LINE) || 'Thinking'
+  }
+
+  // A bubble's shape by its text: 'emoji' for one to three emoji alone (no
+  // bubble), 'short' for one or two characters (a round bubble), else null.
+  const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f|\u20e3)+$/u
+  function bubbleShape (body) {
+    const text = typeof body === 'string' ? body.trim() : ''
+    if (!text) return null
+    const chars = [...text]
+    if (chars.length <= 12 && EMOJI_ONLY.test(text) && chars.filter((c) => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(c)).length <= 3) return 'emoji'
+    return chars.length <= 2 ? 'short' : null
   }
 
   // What a step's state says, for its aria label.
@@ -210,5 +235,14 @@
     return items
   }
 
-  return { GAP_MS, MAX_STEPS, MAX_STEP_LABEL, MAX_MODEL, timeLabel, threadItems, awaitingReply, workingView, stepLabel, stepNodes }
+  // Seconds since the turn began, as the working row shows it once 10s
+  // have gone: "12s", "1m 05s"; '' before then.
+  const ELAPSED_AFTER_MS = 10 * 1000
+  function elapsedLabel (ms) {
+    if (!Number.isFinite(ms) || ms < ELAPSED_AFTER_MS) return ''
+    const s = Math.floor(ms / 1000)
+    return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
+  }
+
+  return { GAP_MS, MAX_STEPS, MAX_STEP_LABEL, MAX_MODEL, MAX_LINE, ELAPSED_AFTER_MS, timeLabel, threadItems, awaitingReply, workingView, workingLine, elapsedLabel, bubbleShape, stepLabel, stepNodes }
 })

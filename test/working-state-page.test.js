@@ -1,9 +1,10 @@
 // The turn in flight on both chat surfaces (Playwright Chromium, stubbed
-// preload bridges): under the iOS typing bubble, the steps in order (done /
-// in progress / not started) and the model as a small caption; hostile
-// labels are text; caps hold; without `working` the thread is as before.
-// Reduced motion: the active step's dot holds still. Skipped where
-// Playwright (or its Chromium) is not installed.
+// preload bridges): Grok Bot's working row — the bot's face (28px), ONE
+// status line (the current step only, 15/22, cut short, shimmering), the
+// elapsed clock after 10s and the model as a tertiary caption — with the
+// typing bubble directly under it. A new step re-keys the line; the same
+// one writes nothing. Hostile labels are text. Reduced motion: no shimmer.
+// Skipped where Playwright (or its Chromium) is not installed.
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -80,100 +81,139 @@ async function openIsland (page, composer) {
   }, { composer, manager: MANAGER })
 }
 
-const stepsOf = (page, root) => page.evaluate((root) => {
-  const box = document.querySelector(root)
+const rowOf = (page, root) => page.evaluate((root) => {
+  const row = document.querySelector(root)
+  // Layout sizes (offset*), not the boxes mid-entrance (scale .92 / .6 -> 1).
+  const r = { height: row.offsetHeight }
+  const faceEl = row.querySelector('.avatar')
+  const face = { width: faceEl.offsetWidth, height: faceEl.offsetHeight }
+  const line = row.querySelector('.working-line')
   return {
-    steps: [...box.querySelectorAll('.working-step')].map((li) => [li.className.replace('working-step ', ''), li.querySelector('.working-step-label').textContent, li.getAttribute('aria-label')]),
-    model: box.querySelector('.working-model')?.textContent ?? null,
-    modelLabel: box.querySelector('.working-model')?.getAttribute('aria-label') ?? null,
-    injected: box.querySelectorAll('img, b, script').length,
+    lines: row.querySelectorAll('.working-line').length,
+    line: line.textContent,
+    lineFont: [getComputedStyle(line).fontSize, getComputedStyle(line).lineHeight, getComputedStyle(line).whiteSpace, getComputedStyle(line).textOverflow],
+    height: Math.round(r.height),
+    face: [Math.round(face.width), Math.round(face.height)],
+    background: getComputedStyle(row).backgroundColor,
+    elapsedHidden: row.querySelector('.working-elapsed').hidden,
+    model: row.querySelector('.working-model')?.textContent ?? null,
+    modelLabel: row.querySelector('.working-model')?.getAttribute('aria-label') ?? null,
+    steps: row.querySelectorAll('.working-step').length,
+    injected: row.querySelectorAll('img, b, script').length,
     pwned: window.__pwned === 1,
   }
 }, root)
 
-pageTest('dock: working shows the typing bubble, then the steps in order and the model caption; markup stays text', async (page) => {
+pageTest('dock: the working row (face, ONE line — the current step — and the model), the typing bubble under it; markup stays text', async (page) => {
   await openWidget(page)
   await widgetConvo(page, { working: WORKING, running_work: [{ id: '1', title: 'Q3 report' }] })
-  assert.deepEqual(await tailClasses(page), ['time-sep', 'message is-user is-group-start is-group-end', 'delivery is-delivered', 'typing', 'working-steps', 'delivery is-working'])
-  const s = await stepsOf(page, '.working-steps')
-  assert.deepEqual(s.steps, [
-    ['is-done', 'Read the brief', 'Read the brief, done'],
-    ['is-active', HOSTILE, `${HOSTILE}, in progress`],
-    ['is-pending', 'Draft the plan', 'Draft the plan, not started'],
-  ])
+  assert.deepEqual(await tailClasses(page), ['time-sep', 'message is-user is-group-start is-group-end', 'delivery is-delivered', 'working-row', 'typing', 'delivery is-working'])
+  const s = await rowOf(page, '.working-row')
+  assert.equal(s.lines, 1, 'one status line')
+  assert.equal(s.steps, 0, 'no step list')
+  assert.equal(s.line, HOSTILE, 'the step in progress, as text')
+  assert.deepEqual(s.lineFont, ['15px', '22px', 'nowrap', 'ellipsis'])
+  assert.equal(s.height, 36)
+  assert.deepEqual(s.face, [28, 28])
+  assert.equal(s.background, 'rgba(0, 0, 0, 0)', 'no bubble around the row')
+  assert.equal(s.elapsedHidden, true, 'no clock before 10s')
   assert.equal(s.model, 'Model One')
   assert.equal(s.modelLabel, 'Model: Model One')
   assert.equal(s.injected, 0, 'no element made from a label')
   assert.equal(s.pwned, false)
   assert.equal(await page.locator('.typing').getAttribute('aria-label'), 'Typing', 'the bubble keeps its label')
-  assert.equal(await page.locator('.working-step.is-active').getAttribute('aria-current'), 'step')
-  assert.equal(await page.locator('.working-step.is-active .working-step-dot').evaluate((n) => getComputedStyle(n).animationName), 'working-step-pulse')
-  // The same working again: the row is not rebuilt.
-  await page.evaluate(() => { window.__row = document.querySelector('.working-steps .working-step') })
+  assert.deepEqual(await page.locator('.working-line').evaluate((n) => getComputedStyle(n).animationName.split(', ')), ['working-line-in', 'working-shimmer'])
+  // Directly under the row, at the reply column's edge.
+  const [row, dots] = await Promise.all(['.working-row', '.typing'].map((sel) => page.locator(sel).evaluate((n) => ({ top: n.offsetTop, bottom: n.offsetTop + n.offsetHeight, left: n.offsetLeft }))))
+  assert.equal(dots.top - row.bottom, 4)
+  assert.equal(dots.left, row.left)
+  // The same working again: nothing is rewritten.
+  await page.evaluate(() => { window.__line = document.querySelector('.working-line') })
   await widgetConvo(page, { working: WORKING, running_work: [{ id: '1', title: 'Q3 report' }] })
-  assert.equal(await page.evaluate(() => window.__row === document.querySelector('.working-steps .working-step')), true)
-  // The turn ends (working null): the steps go, and so do the dots.
+  assert.equal(await page.evaluate(() => window.__line === document.querySelector('.working-line')), true)
+  // A new step: the line is re-keyed (a new node rises in), the row stays.
+  await page.evaluate(() => { window.__row = document.querySelector('.working-row') })
+  await widgetConvo(page, { working: { steps: [{ label: 'Read the brief', state: 'done' }, { label: 'Searching the web', state: 'active' }] }, running_work: [{ id: '1', title: 'Q3 report' }] })
+  assert.equal(await page.evaluate(() => window.__line === document.querySelector('.working-line')), false)
+  assert.equal(await page.evaluate(() => window.__row === document.querySelector('.working-row')), true)
+  assert.equal((await rowOf(page, '.working-row')).line, 'Searching the web')
+  assert.equal((await rowOf(page, '.working-row')).model, null, 'no model: no caption')
+  // The turn ends (working null): the row goes, and so do the dots.
   await widgetConvo(page, { working: null })
   assert.deepEqual(await tailClasses(page), ['time-sep', 'message is-user is-group-start is-group-end', 'delivery is-delivered'])
 })
 
-pageTest('dock: a bot thinking (the server\'s live line, no steps) shows "Thinking" in progress and the model', async (page) => {
+pageTest('dock: a bot thinking (the server\'s live line, no steps) reads "Thinking"; the clock shows after 10s', async (page) => {
+  await page.clock.install()
   await openWidget(page)
   await widgetConvo(page, { working: { label: 'Thinking', started_at: '2026-12-08T17:02:11Z', model: 'Model One', steps: [] } })
-  const s = await stepsOf(page, '.working-steps')
-  assert.deepEqual(s.steps, [['is-active', 'Thinking', 'Thinking, in progress']])
+  const s = await rowOf(page, '.working-row')
+  assert.equal(s.line, 'Thinking')
   assert.equal(s.model, 'Model One')
+  assert.equal(s.elapsedHidden, true)
+  await page.clock.runFor(12_000)
+  const clock = await page.locator('.working-elapsed').evaluate((n) => [n.hidden, n.textContent, getComputedStyle(n).fontVariantNumeric])
+  assert.deepEqual(clock, [false, '12s', 'tabular-nums'])
 })
 
-pageTest('dock: without working, today\'s thread — dots and "Working on …" only', async (page) => {
+pageTest('dock: without working, a working bot still gets the row ("Thinking") over the dots, then "Working on …"', async (page) => {
   await openWidget(page)
   await page.evaluate((bot) => window.__cma.state({ bots: [{ ...bot, mood: 'working' }], candidates: [], focused_bot_id: null, workspace: null }), BOT)
   await widgetConvo(page, { running_work: [{ id: '1', title: 'Q3 report' }] })
-  assert.deepEqual(await tailClasses(page), ['time-sep', 'message is-user is-group-start is-group-end', 'delivery is-delivered', 'typing', 'delivery is-working'])
-  assert.equal(await page.locator('.working-steps').count(), 0)
+  assert.deepEqual(await tailClasses(page), ['time-sep', 'message is-user is-group-start is-group-end', 'delivery is-delivered', 'working-row', 'typing', 'delivery is-working'])
+  assert.equal((await rowOf(page, '.working-row')).line, 'Thinking')
 })
 
-pageTest('dock: caps — the newest 8 steps, labels and the model cut short, one line each', async (page) => {
+pageTest('dock: a long step stays on one line, cut short', async (page) => {
   await openWidget(page)
   await widgetConvo(page, { working: MANY })
-  const s = await stepsOf(page, '.working-steps')
-  assert.equal(s.steps.length, 8)
-  assert.equal(s.steps[0][1].trim(), 'Step 5')
-  assert.ok(s.steps[7][1].length <= 120 && s.steps[7][1].endsWith('…'))
-  assert.equal(s.model.length, 60)
-  const h = await page.locator('.working-step').first().evaluate((n) => n.getBoundingClientRect().height)
-  assert.ok(h <= 18, `one line (${h})`)
+  const s = await rowOf(page, '.working-row')
+  assert.ok(s.line.startsWith('Step 12') && s.line.length <= 60)
+  assert.equal(s.height, 36)
+  assert.ok(s.model.length <= 60)
 })
 
-pageTest('island: under the dots, the newest 4 steps and the model; markup stays text', async (page) => {
+pageTest('island: the working row (the Manager\'s face, ONE line, the model) over the dots; markup stays text', async (page) => {
   await openIsland(page, { working: WORKING })
   const kids = await page.evaluate(() => [...document.querySelector('[data-role="lines"]').children].map((n) => n.className.replace(/ is-group-(start|end)/g, '')))
-  assert.deepEqual(kids, ['compose-line is-sent', 'compose-typing', 'compose-steps'])
-  const s = await stepsOf(page, '.compose-steps')
-  assert.deepEqual(s.steps.map((x) => x.slice(0, 2)), [['is-done', 'Read the brief'], ['is-active', HOSTILE], ['is-pending', 'Draft the plan']])
+  assert.deepEqual(kids, ['compose-line is-sent', 'compose-work', 'compose-typing'])
+  const s = await rowOf(page, '.compose-work')
+  assert.equal(s.lines, 1)
+  assert.equal(s.steps, 0)
+  assert.equal(s.line, HOSTILE)
+  assert.equal(s.height, 36)
+  assert.deepEqual(s.face, [28, 28])
   assert.equal(s.model, 'Model One')
   assert.equal(s.injected, 0)
   assert.equal(s.pwned, false)
   assert.equal(await page.locator('.compose-typing').getAttribute('aria-label'), 'The Manager is replying')
+  // A push with the same step keeps the row, the line and the dots.
+  await page.evaluate(() => { window.__line = document.querySelector('.compose-work .working-line'); window.__dots = document.querySelector('.compose-typing') })
+  await page.evaluate((m) => window.__cma.composer({ manager: m, history: [], sent: { body: 'Plan my week' }, awaiting: true, reply: null, error: null, fresh: false, working: { steps: [{ label: 'Read the brief', state: 'done' }, { label: '<img src=x onerror="window.__pwned=1"><b>bold</b>', state: 'active' }], model: 'Model One' } }), MANAGER)
+  assert.equal(await page.evaluate(() => window.__line === document.querySelector('.compose-work .working-line') && window.__dots === document.querySelector('.compose-typing')), true)
+  // A new step: re-keyed.
   await page.evaluate((m) => window.__cma.composer({ manager: m, history: [], sent: { body: 'Plan my week' }, awaiting: true, reply: null, error: null, fresh: false, working: { steps: Array.from({ length: 12 }, (_, i) => ({ label: `Step ${i + 1}`, state: 'done' })) } }), MANAGER)
-  const capped = await stepsOf(page, '.compose-steps')
-  assert.deepEqual(capped.steps.map((x) => x[1]), ['Step 9', 'Step 10', 'Step 11', 'Step 12'])
-  assert.equal(capped.model, null)
-  // The reply lands: dots and steps both give way to it.
+  assert.equal(await page.evaluate(() => window.__line === document.querySelector('.compose-work .working-line')), false)
+  const later = await rowOf(page, '.compose-work')
+  assert.equal(later.line, 'Step 12', 'the latest step only')
+  assert.equal(later.model, null)
+  // The reply lands: the row and the dots both give way to it.
   await page.evaluate((m) => window.__cma.composer({ manager: m, history: [], sent: { body: 'Plan my week' }, awaiting: false, reply: { id: 'r', body: 'Done.', streaming: true }, error: null, fresh: false, working: null }), MANAGER)
-  assert.equal(await page.locator('.compose-steps').count(), 0)
+  assert.equal(await page.locator('.compose-work').count(), 0)
+  assert.equal(await page.locator('.compose-typing').count(), 0)
 })
 
-pageTest('island: without working, only the dots, as today', async (page) => {
+pageTest('island: without working, the row reads "Thinking" over the dots', async (page) => {
   await openIsland(page, {})
   const kids = await page.evaluate(() => [...document.querySelector('[data-role="lines"]').children].map((n) => n.className.replace(/ is-group-(start|end)/g, '')))
-  assert.deepEqual(kids, ['compose-line is-sent', 'compose-typing'])
+  assert.deepEqual(kids, ['compose-line is-sent', 'compose-work', 'compose-typing'])
+  assert.equal((await rowOf(page, '.compose-work')).line, 'Thinking')
 })
 
-pageTest('reduced motion: the active step\'s dot holds still on both', async (page) => {
+pageTest('reduced motion: the status line does not shimmer, on both', async (page) => {
   await openIsland(page, { working: WORKING })
-  assert.equal(await page.locator('.compose-steps .working-step.is-active .working-step-dot').evaluate((n) => getComputedStyle(n).animationName), 'none')
+  assert.equal(await page.locator('.compose-work .working-line').evaluate((n) => getComputedStyle(n).animationName), 'none')
   await openWidget(page)
   await widgetConvo(page, { working: WORKING })
-  assert.equal(await page.locator('.working-steps .working-step.is-active .working-step-dot').evaluate((n) => getComputedStyle(n).animationName), 'none')
+  assert.equal(await page.locator('.working-row .working-line').evaluate((n) => getComputedStyle(n).animationName), 'none')
 }, { reducedMotion: 'reduce' })

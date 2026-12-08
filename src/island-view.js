@@ -799,11 +799,12 @@
   const line = (className, text) => el('p', className, text)
 
   // A reply with a code block (a ``` fence) or a table (a | row over a
-  // |---| rule) takes the lines' full width, not the bubble's 85%.
+  // |---| rule) is marked is-rich; it stays in the same bubble, at the same
+  // max width as every other.
   const RICH = /(^|\n)\s*```|^\s*\|.*\|\s*\n\s*\|[\s:|-]*-[\s:|-]*\|\s*$/m
   const isRich = (text) => RICH.test(String(text || ''))
   // Runs, as chat-format.js marks the dock's bubbles: is-group-start on the
-  // first bubble of a speaker's run, is-group-end on its last (the tail).
+  // first bubble of a speaker's run, is-group-end on its last.
   // The typing bubble and the error row are not bubbles of a run.
   const SIDE = { 'is-mine': 'user', 'is-sent': 'user', 'is-theirs': 'assistant', 'is-reply': 'assistant' }
   const sideOf = (node) => { for (const c of node.classList) if (SIDE[c]) return SIDE[c]; return null }
@@ -814,6 +815,9 @@
       if (!side) { prev = null; continue }
       // The reply by its whole text: one being revealed is still short.
       node.classList.toggle('is-rich', isRich(node === replyEl && replyBody != null ? replyBody : node.textContent))
+      const shape = window.ChatFormat ? window.ChatFormat.bubbleShape(node === replyEl && replyBody != null ? replyBody : node.textContent) : null
+      node.classList.toggle('is-short', shape === 'short')
+      node.classList.toggle('is-emoji', shape === 'emoji')
       const start = !prev || sideOf(prev) !== side
       node.classList.toggle('is-group-start', start)
       node.classList.add('is-group-end')
@@ -866,27 +870,78 @@
   }
   composeEls.tasks.addEventListener('click', () => setTasksOpen(!tasksOpen))
 
+  // The typing bubble: a reply bubble with three 6px dots; the words are
+  // its label only. Kept across renders while the reply is awaited, so the
+  // dots keep their rhythm instead of restarting on every push.
+  let typingEl = null
   function typingDots () {
-    // iOS's typing bubble; the words are its label only.
+    if (typingEl) return typingEl
     const node = el('span', 'compose-typing')
     node.setAttribute('role', 'status')
     node.setAttribute('aria-label', 'The Manager is replying')
     node.append(el('span'), el('span'), el('span'))
+    typingEl = node
     return node
   }
 
-  // Under the dots, when the server says how the turn is going: its steps
-  // in order and the model (chat-format.js, the dock's quick chat has the
-  // same), text only. The newest ISLAND_STEPS, so the island grows by a few
-  // lines at most; none at all without it (an older server).
-  const ISLAND_STEPS = 4
-  function workingSteps (working) {
+  // Over the dots, the working row (chat-format.js workingLine, the dock's
+  // quick chat has the same): the Manager's face, ONE line — the current
+  // step only, "Thinking" until there is one — the time since it began
+  // (after 10s) and the model as a tertiary caption. Kept across renders;
+  // a new step re-keys the line so it rises in.
+  let workEl = null
+  let workStart = 0
+  let workTimer = 0
+  function workingRow (working, manager) {
     const format = window.ChatFormat
     const view = format ? format.workingView(working) : null
-    if (!view) return null
-    const node = el('div', 'compose-steps')
-    node.replaceChildren(...format.stepNodes({ ...view, steps: view.steps.slice(-ISLAND_STEPS) }, el))
-    return node
+    const text = format ? format.workingLine(view) : 'Thinking'
+    if (!workEl) {
+      workEl = el('div', 'compose-work')
+      workEl.setAttribute('role', 'status')
+      const face = el('span', 'avatar')
+      face.setAttribute('aria-hidden', 'true')
+      const elapsed = el('span', 'working-elapsed')
+      elapsed.hidden = true
+      workEl.append(face, el('span', 'working-line'), elapsed)
+      workStart = Date.now()
+      workTimer = setInterval(tickWork, 1000)
+    }
+    const face = workEl.querySelector('.avatar')
+    if (manager && face.dataset.sig !== JSON.stringify(manager)) {
+      face.dataset.sig = JSON.stringify(manager)
+      avatars.paint(face, manager)
+    }
+    const old = workEl.querySelector('.working-line')
+    if (old.textContent !== text) old.replaceWith(el('span', 'working-line', text))
+    workEl.setAttribute('aria-label', text)
+    let model = workEl.querySelector('.working-model')
+    const name = view && view.model
+    if (name) {
+      if (!model) {
+        model = el('span', 'working-model')
+        model.setAttribute('role', 'note')
+        workEl.append(model)
+      }
+      if (model.textContent !== name) model.textContent = name
+      model.setAttribute('aria-label', `Model: ${name}`)
+    } else if (model) model.remove()
+    tickWork()
+    return workEl
+  }
+  function tickWork () {
+    if (!workEl) return
+    const format = window.ChatFormat
+    const label = format ? format.elapsedLabel(Date.now() - workStart) : ''
+    const node = workEl.querySelector('.working-elapsed')
+    node.hidden = !label
+    if (node.textContent !== label) node.textContent = label
+  }
+  function dropWorking () {
+    clearInterval(workTimer)
+    workTimer = 0
+    workEl = null
+    typingEl = null
   }
 
   // A reply that arrives whole (the poll fallback) comes in as if typed:
@@ -962,11 +1017,10 @@
         replyEl.toggleAttribute('data-streaming', cv.reply.streaming === true)
         nodes.push(replyEl)
       } else if (cv.awaiting) {
-        nodes.push(typingDots())
-        const steps = workingSteps(cv.working)
-        if (steps) nodes.push(steps)
+        nodes.push(workingRow(cv.working, cv.manager), typingDots())
       }
     }
+    if (!(cv.sent && !cv.reply && cv.awaiting)) dropWorking()
     if (cv.error && COMPOSE_ERRORS[cv.error]) nodes.push(line('compose-line is-error', COMPOSE_ERRORS[cv.error]))
     markRuns(nodes, cv.sent && cv.reply ? cv.reply.body : null)
     composeEls.lines.replaceChildren(...nodes)

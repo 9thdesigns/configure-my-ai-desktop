@@ -35,12 +35,19 @@ const TOKENS = Object.freeze([
   '--bubble-radius', '--bubble-radius-grouped', '--bubble-pad-x', '--bubble-pad-y', '--bubble-max-width',
   '--bubble-gap-same', '--bubble-gap-change',
   '--bubble-user-bg', '--bubble-user-ink', '--bubble-bot-bg', '--bubble-bot-ink', '--bubble-system-ink',
-  // iMessage: the tail's width and the received bubble's fill by the name
-  // the other platforms use; the iOS typing bubble.
+  // The received bubble's fill by the name the other platforms use, and the
+  // typing bubble. (--bubble-tail-w, --typing-pad-x, --typing-h and
+  // --typing-step are no longer read — there is no tail and the typing
+  // bubble is a reply bubble — but an older sheet may still set them.)
   '--bubble-tail-w', '--bubble-reply-bg',
   '--typing-dot-size', '--typing-dot-gap', '--typing-pad-x', '--typing-h', '--typing-dot-ink',
   '--typing-dur', '--typing-step', '--typing-lo',
   '--chat-time-sep-ink', '--chat-delivered-ink',
+  // Grok Bot's chat: the bubble's type, the joined corner, the max width,
+  // the finish (specular highlight per side, the hairline) and the typing
+  // dots' hop.
+  '--bubble-font', '--bubble-leading', '--bubble-join', '--bubble-max',
+  '--bubble-spec-reply', '--bubble-spec-user', '--bubble-hair', '--typing-hop',
   '--composer-bg', '--composer-border', '--composer-border-focus', '--composer-radius',
   '--composer-min-height', '--composer-field-max', '--composer-placeholder-ink', '--composer-icon-ink',
   '--composer-ink', '--composer-mic-ink', '--composer-tool-hover-bg', '--composer-shadow', '--composer-shadow-focus',
@@ -134,4 +141,9 @@ function sanitizeChatTokens (text) {
     .join('\n')
 }
 
-module.exports = { MAX_BYTES, TOKENS, validChatCssUrl, sanitizeChatTokens }
+// Names still known (an older web sheet sets them, and they count as known)
+// that the widget's rules no longer read: no tail, and the typing bubble is
+// a reply bubble with no fixed height, side padding or .3s step.
+const RETIRED = Object.freeze(['--bubble-tail-w', '--typing-pad-x', '--typing-h', '--typing-step'])
+
+module.exports = { MAX_BYTES, TOKENS, RETIRED, validChatCssUrl, sanitizeChatTokens }

@@ -1289,19 +1289,66 @@
       }
       return
     }
-    setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot'].filter(Boolean).join(' '))
+    const shape = item.role !== 'system' && !item.screenshot ? format.bubbleShape(item.body) : null
+    setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot', shape && `is-${shape}`].filter(Boolean).join(' '))
     setRowText(row, item.body)
   }
 
-  // The turn in flight under the typing bubble: its steps in order (a dot
-  // for done / in progress / not started, then the label) and the model as
-  // a caption. Text only; rebuilt only when something in it changed.
+  // The working row over the typing bubble (Grok Bot's): the bot's face,
+  // ONE line — what it is doing now — then the time since the row came
+  // (after 10s) and the model as a tertiary caption. No bubble around it.
+  // A new step re-keys the line (a fresh node, so it rises in and the old
+  // one is simply gone); the same step writes nothing.
   function paintSteps (row, item) {
-    const sig = JSON.stringify([item.steps, item.model])
-    if (row.className === 'working-steps' && stepsSig.get(row) === sig) return
+    const bot = botById(layout.botId)
+    const sig = JSON.stringify([item.line, item.model, bot ? [bot.id, bot.avatar_color, bot.avatar_url, bot.name] : null])
+    if (row.className === 'working-row' && stepsSig.get(row) === sig) return
+    const fresh = row.className !== 'working-row'
     stepsSig.set(row, sig)
-    setClass(row, 'working-steps')
-    row.replaceChildren(...format.stepNodes(item, el))
+    if (fresh) {
+      setClass(row, 'working-row')
+      row.setAttribute('role', 'status')
+      row.textContent = ''
+      const face = el('span', 'avatar')
+      face.setAttribute('aria-hidden', 'true')
+      const elapsed = el('span', 'working-elapsed')
+      elapsed.hidden = true
+      row.append(face, el('span', 'working-line'), elapsed)
+      stepsStart.set(row, Date.now())
+    }
+    const face = row.querySelector('.avatar')
+    if (bot) paintAvatar(face, bot)
+    const old = row.querySelector('.working-line')
+    if (fresh || old.textContent !== item.line) {
+      const lineEl = el('span', 'working-line', item.line)
+      old.replaceWith(lineEl)
+    }
+    row.setAttribute('aria-label', item.line)
+    let model = row.querySelector('.working-model')
+    if (item.model) {
+      if (!model) {
+        model = el('span', 'working-model')
+        model.setAttribute('role', 'note')
+        row.append(model)
+      }
+      model.textContent = item.model
+      model.setAttribute('aria-label', `Model: ${item.model}`)
+    } else if (model) model.remove()
+  }
+
+  // The working row's clock: once a second while one is on screen.
+  const stepsStart = new WeakMap() // the working row -> when it came
+  let elapsedTimer = 0
+  function tickElapsed () {
+    const row = messagesEl.querySelector('.working-row')
+    if (!row) { clearInterval(elapsedTimer); elapsedTimer = 0; return }
+    const label = format.elapsedLabel(Date.now() - (stepsStart.get(row) || Date.now()))
+    const node = row.querySelector('.working-elapsed')
+    if (node) {
+      node.hidden = !label
+      if (node.textContent !== label) node.textContent = label
+    }
+    if (!elapsedTimer) elapsedTimer = setInterval(tickElapsed, 1000)
   }
 
   // The server's window of messages, joined onto what is on screen: what it
@@ -1387,6 +1434,7 @@
       else messagesEl.insertBefore(row, cursor)
     }
 
+    tickElapsed()
     if (atBottom) messagesEl.scrollTop = messagesEl.scrollHeight
     else if (anchor && anchor.offsetTop !== anchorTop) messagesEl.scrollTop += anchor.offsetTop - anchorTop
     toBottom = false
