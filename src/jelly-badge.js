@@ -131,7 +131,7 @@
 
   function setKind (root, kind, glyph) {
     root.dataset.kind = kind || ''
-    root.toggleAttribute('data-dot', kind === 'unread' && !glyph)
+    root.toggleAttribute('data-dot', Boolean(kind) && !glyph)
     // Empty: no pill (the working dots, if any, still show).
     root.toggleAttribute('data-empty', !kind)
   }
@@ -194,12 +194,14 @@
   }
 
   // Paint a slot: { count, mode } (see kindFor). Idempotent; changes animate.
-  function paint (slot, { count = 0, mode = null } = {}, { now = Date.now() } = {}) {
+  // dot: a plain dot of the kind's colour, no glyph (the island's avatar,
+  // which says the count in its chip and label instead).
+  function paint (slot, { count = 0, mode = null, dot = false } = {}, { now = Date.now() } = {}) {
     if (!slot || !slot.ownerDocument) return
     const root = slot.querySelector(':scope > .jelly') || build(slot)
     const kind = kindFor({ mode, count })
     const shownKind = kind === 'working' ? null : kind
-    const glyph = shownKind ? glyphFor(shownKind, count) : ''
+    const glyph = shownKind && !dot ? glyphFor(shownKind, count) : ''
     const still = reduced(slot.ownerDocument)
     root.toggleAttribute('data-working', kind === 'working')
     let s = state.get(slot)

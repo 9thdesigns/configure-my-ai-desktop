@@ -527,7 +527,10 @@
     // The slot stays; paint decides — it plays the badge out (and empties
     // itself after), and shows the working dots, which come with count 0.
     badgeSlot.hidden = false
-    jelly.paint(badgeSlot, { count, mode: v.mode })
+    // A dot, no digits (the count is in the chip and the label): green for
+    // something new, red for a failure (its island mode is "message") or
+    // anything waiting on the user (island.css).
+    jelly.paint(badgeSlot, { count, mode: v.chip && v.chip.kind === 'failed' ? 'failed' : v.mode, dot: true })
   }
 
   // The active row (island-active.js): the dock's other active faces
@@ -556,7 +559,7 @@
       node.dataset.working = f.working ? 'true' : 'false'
       node.dataset.open = f.open ? 'true' : 'false'
       const jelly = window.CmaJellyBadge
-      if (jelly && typeof jelly.paint === 'function') jelly.paint(node.lastChild, jelly.forBot(f))
+      if (jelly && typeof jelly.paint === 'function') jelly.paint(node.lastChild, { ...jelly.forBot(f), dot: true })
     })
     let moreEl = stackEl.querySelector(':scope > .stack-more')
     if (more > 0) {
