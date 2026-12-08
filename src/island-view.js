@@ -931,20 +931,32 @@
     updateComposerButtons()
     const ok = await api.send(text)
     sending = false
-    if (ok) composeEls.input.value = ''
+    if (ok) { composeEls.input.value = ''; autosizeInput(); reportHeight() }
     updateComposerButtons()
   }
   composeEls.form.addEventListener('submit', (event) => {
     event.preventDefault()
     sendComposed()
   })
+  // Enter sends; Shift+Enter starts a new line. The field is one line at
+  // rest and grows with its text up to the shared cap (composer.css), and
+  // the window follows it (reportHeight), up to MAX_HEIGHT.
   composeEls.input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault()
       sendComposed()
     }
   })
-  composeEls.input.addEventListener('input', updateComposerButtons)
+  function autosizeInput () {
+    const input = composeEls.input
+    input.style.height = 'auto'
+    input.style.height = `${input.scrollHeight}px`
+  }
+  composeEls.input.addEventListener('input', () => {
+    autosizeInput()
+    updateComposerButtons()
+    reportHeight()
+  })
   // Dictation happens in the app's composer, where the microphone works.
   composeEls.mic.addEventListener('click', () => api.openInApp('manager'))
   composeEls.open.addEventListener('click', () => api.openInApp('manager'))

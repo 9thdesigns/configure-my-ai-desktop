@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: data:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Configure My AI island</title>
   <link rel="stylesheet" href="widget-tokens.css">
+  <link rel="stylesheet" href="composer.css">
   <link rel="stylesheet" href="jelly-badge.css">
   <link rel="stylesheet" href="island.css">
 </head>
@@ -56,12 +57,14 @@
             <button type="button" class="composer-btn" data-role="compose-actions" aria-label="Actions" aria-haspopup="menu" aria-expanded="false" aria-controls="island-menu" title="Screenshot, record, attach…">
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
             </button>
-            <input type="text" class="composer-input" data-role="input" placeholder="Ask the Manager…" aria-label="Message the Manager" maxlength="10000" enterkeyhint="send" spellcheck="true">
+            <div class="composer-field">
+              <textarea class="composer-input" rows="1" data-role="input" placeholder="Ask the Manager…" aria-label="Message the Manager" maxlength="10000" enterkeyhint="send" spellcheck="true"></textarea>
+            </div>
             <button type="button" class="composer-btn" data-role="mic" aria-label="Dictate in the app" title="Dictate in the app">
               <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="5.75" y="1.75" width="4.5" height="8" rx="2.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
             </button>
             <button type="submit" class="composer-send" data-role="send" aria-label="Send" hidden>
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 13V3M3.75 7.25 8 3l4.25 4.25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.75 7.25 8 3l4.25 4.25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>
         </form>

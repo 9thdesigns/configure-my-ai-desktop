@@ -31,7 +31,7 @@
   const pendingEl = $('[data-role="pending"]', popover)
   const composer = $('[data-role="composer"]', popover)
   const compose = $('[data-role="compose"]', popover)
-  const sendButton = $('.btn-send', composer)
+  const sendButton = $('.composer-send', composer)
   // The composer's animated placeholder (typing-placeholder.js): it types
   // its hints on one line while the field is empty and the popover open.
   const placeholderTyping = window.TypingPlaceholder.create($('[data-role="compose-placeholder"]', popover))
@@ -68,7 +68,7 @@
   // and takes no room.
   const toolsSlot = $('[data-slot="composer-tools"]', composer)
   const screenButton = (() => {
-    const button = el('button', 'btn-screen')
+    const button = el('button', 'composer-btn btn-screen')
     button.type = 'button'
     button.dataset.action = 'share-screen'
     button.setAttribute('aria-label', 'Share screen')
@@ -1594,7 +1594,7 @@
     if (offered && screenButton.parentNode !== toolsSlot) toolsSlot.append(screenButton)
     if (!offered && screenButton.parentNode) screenButton.remove()
     screenButton.disabled = busy || capturingHere
-    screenButton.classList.toggle('is-attached', Boolean(attached))
+    screenButton.classList.toggle('is-active', Boolean(attached))
     screenButton.setAttribute('aria-pressed', attached ? 'true' : 'false')
     const capturing = capturingHere || capturingMain
     const nodes = []
