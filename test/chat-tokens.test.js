@@ -66,8 +66,8 @@ test('a sheet without a known token, unbalanced, empty or too big is refused', (
   assert.match(sanitizeChatTokens(':root { --bubble-radius: 20px; --new-token: 3px; }'), /--new-token: 3px/)
 })
 
-test('every token the widget reads is set in widget.css (the bundled fallback)', () => {
-  const css = fs.readFileSync(path.join(__dirname, '../src/widget.css'), 'utf8')
+test('every token the widget reads is set in widget.css or composer.css (the bundled fallback)', () => {
+  const css = ['widget.css', 'composer.css'].map((f) => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')).join('\n')
   for (const name of TOKENS) assert.match(css, new RegExp(`${name}:`), name)
 })
 

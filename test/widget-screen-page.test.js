@@ -73,12 +73,14 @@ pageTest('not offered (no server support): the slot stays empty and takes no roo
   assert.equal(await page.$(BUTTON), null, 'an older main sends no screen_share at all')
 })
 
-pageTest('offered: the button mounts into the slot, left of the field', async (page) => {
+pageTest('offered: the button mounts into the tray slot: a tool icon after the field, before send', async (page) => {
   await openChat(page, { available: true, enabled: true })
   assert.ok(await page.$(BUTTON))
   assert.equal(await page.$eval(BUTTON, (b) => b.getAttribute('aria-label')), 'Share screen')
-  const [b, f] = await Promise.all([BUTTON, 'textarea'].map((s) => page.$eval(s, (n) => n.getBoundingClientRect().toJSON())))
-  assert.ok(b.right <= f.left)
+  const [b, f, send] = await Promise.all([BUTTON, 'textarea', '.composer-send'].map((s) => page.$eval(s, (n) => n.getBoundingClientRect().toJSON())))
+  assert.ok(b.left >= f.right - 1 && b.right <= send.left)
+  assert.deepEqual(await page.$eval(BUTTON, (n) => [n.offsetWidth, n.offsetHeight]), [32, 32], 'a 32px ghost tool')
+  assert.equal(await page.$eval(BUTTON, (n) => getComputedStyle(n).borderTopLeftRadius), '6px')
 })
 
 pageTest('switch off: the button asks first; "Turn on" sets the switch and captures', async (page) => {
@@ -99,8 +101,8 @@ pageTest('capturing → "Viewing your screen", then the preview; sending clears 
   await page.evaluate((preview) => window.__cma.shares[0].resolve({ status: 'ok', botId: 'manager', preview }), PREVIEW)
   await page.waitForSelector('[data-role="screen"] img')
   assert.match(await page.textContent('[data-role="screen"]'), /Screenshot attached/)
-  assert.equal(await page.$eval('.btn-send', (b) => b.disabled), false, 'a screenshot alone can be sent')
-  await page.click('.btn-send')
+  assert.equal(await page.$eval('.composer-send', (b) => b.disabled), false, 'a screenshot alone can be sent')
+  await page.click('.composer-send')
   assert.equal(await page.evaluate(() => window.__cma.sends[0].body), '')
   assert.equal(await page.$eval('[data-role="screen"]', (n) => n.hidden), true)
   assert.ok(await page.$('.message.has-screenshot.is-sending'), 'the sending bubble is marked')

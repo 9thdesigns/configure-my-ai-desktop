@@ -1,138 +1,173 @@
 /* The one composer, shared by every composer this app draws itself (the
    widget's quick chat, the island's Manager composer). It is the web app's
-   Code composer (configure-my-ai, code/sessions/_composer): a rounded shell
-   one line tall at rest that grows with its text up to a cap, icon buttons
-   in slots on the bottom line, a filled send disc at the trailing edge.
+   Code composer (configure-my-ai, code/sessions/_composer), by its measured
+   tokens: ONE line at rest — [+] · field · tray (tools · mic · send) in one
+   rounded shell, 52px tall — and, once the text would wrap, the field on
+   its own full-width row above the controls, the shell growing with it
+   (composer.js) up to the field's cap, then scrolling.
 
      <form class="composer">
        <div class="composer-pill">
-         <div class="composer-tools">…icon buttons (.composer-btn)…</div>
-         <textarea class="composer-input" rows="1"></textarea>
-         …trailing .composer-btn (e.g. mic)…
-         <button class="composer-send">…</button>
+         <div class="composer-lead"><button class="composer-plus">…</button></div>
+         <div class="composer-field"><textarea class="composer-input" rows="1"></textarea></div>
+         <div class="composer-tray">
+           ….composer-tool buttons… <button class="composer-mic">…</button>
+           <button class="composer-send">…</button>
+         </div>
        </div>
      </form>
 
-   Each page keeps its own functions in the slots; only this sheet says how
-   the shell looks. The values are the web's tokens, by the web's names
-   (chat-tokens.js): the web app's sheet is adopted after this one and
-   overrides them, so a change there reaches both without a release. Light
-   by default; dark from the OS, or always on a page that says
-   data-theme="dark" (the island). */
+   Each page keeps its own functions in the slots (a page without an
+   actions menu has no lead); only this sheet says how the shell looks.
+   Light by default; dark from the OS, or always on a page that says
+   data-theme="dark" (the island). The web app's chat sheet
+   (chat-tokens.js) is adopted after this one and may override the shared
+   names. */
 
 :root {
   --composer-bg: #ffffff;
-  --composer-border: rgba(35, 29, 27, 0.14);
-  --composer-border-focus: rgba(35, 29, 27, 0.32);
+  --composer-border: rgba(10, 10, 10, 0.08);
+  --composer-border-focus: rgba(88, 150, 227, 0.47);    /* brand #60a5fa, 42% into the line */
+  --composer-shadow: 0 1px 2px rgba(0, 25, 53, 0.05), 0 6px 24px -12px rgba(0, 25, 53, 0.18);
+  --composer-shadow-focus: 0 1px 2px rgba(0, 25, 53, 0.06), 0 1px 0 rgba(0, 25, 53, 0.04);
   --composer-ink: #231d1b;
-  --composer-placeholder-ink: #9a928d;
-  --composer-icon-ink: #6f6763;
-  --composer-icon-hover-bg: rgba(35, 29, 27, 0.06);
-  --composer-send-bg: #231d1b;
+  --composer-placeholder-ink: #69625f;
+  --composer-icon-ink: #231d1b;
+  --composer-mic-ink: #69625f;
+  --composer-tool-hover-bg: rgba(10, 10, 10, 0.045);
+  --composer-send-bg: #2563eb;
   --composer-send-ink: #ffffff;
-  --composer-send-disabled-bg: rgba(35, 29, 27, 0.14);
-  --composer-send-disabled-ink: #9a928d;
-  --composer-focus-ring: transparent;
 
-  --composer-radius: 22px;
-  --composer-min-height: 44px;
-  --composer-max-height: 140px;
-  --composer-pad-y: 5px;
-  --composer-pad-x: 5px;
-  --composer-gap: 4px;
+  --composer-radius: 24px;
+  --composer-min-height: 52px;
+  --composer-max-width: 760px;
+  --composer-row: 44px;              /* the control row */
+  --composer-pad-top: 2px;
+  --composer-pad-x: 6px;
+  --composer-pad-bottom: 4px;
   --composer-font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --composer-font-size: 14px;
-  --composer-line-height: 20px;
+  --composer-font-size: 15px;
+  --composer-line-height: 24px;
+  --composer-field-pad-y: 10px;
   --composer-field-pad-x: 8px;
-  --composer-btn-size: 32px;
-  --composer-icon-size: 16px;
-  --composer-send-size: 32px;
+  --composer-field-max: 40vh;
+  --composer-fade: 24px;
+  --composer-circle: 36px;           /* [+], mic, send */
+  --composer-tool: 32px;             /* tool icons */
+  --composer-tool-radius: 6px;
+  --composer-tool-glyph: 18px;
+  --composer-send-glyph: 14px;
+}
+
+@media (pointer: coarse) {
+  :root { --composer-font-size: 16px; }
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --composer-bg: #262624;
-    --composer-border: rgba(255, 255, 255, 0.12);
-    --composer-border-focus: rgba(255, 255, 255, 0.28);
-    --composer-ink: #f5f4f2;
-    --composer-placeholder-ink: #8c8681;
-    --composer-icon-ink: #a39e9a;
-    --composer-icon-hover-bg: rgba(255, 255, 255, 0.08);
-    --composer-send-bg: #f5f4f2;
-    --composer-send-ink: #0a0a0a;
-    --composer-send-disabled-bg: rgba(255, 255, 255, 0.12);
-    --composer-send-disabled-ink: #8c8681;
+    --composer-bg: #252525;
+    --composer-border: rgba(255, 255, 255, 0.10);
+    --composer-border-focus: rgba(116, 176, 251, 0.48);  /* brand #93c5fd, 42% into the line */
+    --composer-ink: rgba(255, 255, 255, 0.82);
+    --composer-placeholder-ink: #aeada9;
+    --composer-icon-ink: rgba(255, 255, 255, 0.82);
+    --composer-mic-ink: #9b9a97;
+    --composer-tool-hover-bg: rgba(255, 255, 255, 0.05);
   }
 }
 
 :root[data-theme="dark"] {
-  --composer-bg: #262624;
-  --composer-border: rgba(255, 255, 255, 0.12);
-  --composer-border-focus: rgba(255, 255, 255, 0.28);
-  --composer-ink: #f5f4f2;
-  --composer-placeholder-ink: #8c8681;
-  --composer-icon-ink: #a39e9a;
-  --composer-icon-hover-bg: rgba(255, 255, 255, 0.08);
-  --composer-send-bg: #f5f4f2;
-  --composer-send-ink: #0a0a0a;
-  --composer-send-disabled-bg: rgba(255, 255, 255, 0.12);
-  --composer-send-disabled-ink: #8c8681;
+  --composer-bg: #252525;
+  --composer-border: rgba(255, 255, 255, 0.10);
+  --composer-border-focus: rgba(116, 176, 251, 0.48);
+  --composer-ink: rgba(255, 255, 255, 0.82);
+  --composer-placeholder-ink: #aeada9;
+  --composer-icon-ink: rgba(255, 255, 255, 0.82);
+  --composer-mic-ink: #9b9a97;
+  --composer-tool-hover-bg: rgba(255, 255, 255, 0.05);
 }
 
-/* --- The shell ------------------------------------------------------------ */
+/* --- The shell: one row at rest ------------------------------------------- */
 .composer-pill {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--composer-gap);
-  min-height: var(--composer-min-height);
-  max-height: var(--composer-max-height);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "lead field tray";
+  align-items: end;
   box-sizing: border-box;
-  padding: var(--composer-pad-y) var(--composer-pad-x);
+  min-height: var(--composer-min-height);
+  max-width: var(--composer-max-width);
+  margin: 0 auto;
+  padding: var(--composer-pad-top) var(--composer-pad-x) var(--composer-pad-bottom);
   background: var(--composer-bg);
   border: 1px solid var(--composer-border);
   border-radius: var(--composer-radius);
+  box-shadow: var(--composer-shadow);
   color: var(--composer-ink);
-  transition: border-color var(--dur-hover, 150ms) var(--ease-hover, ease);
+  transition: border-color var(--dur-hover, 150ms) var(--ease-hover, ease), box-shadow var(--dur-hover, 150ms) var(--ease-hover, ease);
 }
-.composer-pill:focus-within { border-color: var(--composer-border-focus); }
-.composer-pill[aria-disabled="true"] { opacity: 0.6; }
+.composer-pill.is-growing { overflow: hidden; }
+.composer-pill:focus-within { border-color: var(--composer-border-focus); box-shadow: var(--composer-shadow-focus); }
 
-/* --- The field: one line at rest, grows with its text up to the cap ------- */
-.composer-field { position: relative; flex: 1; min-width: 0; align-self: stretch; display: flex; }
+/* Once the text would wrap: the field on its own full-width row above. */
+.composer-pill.is-multiline {
+  grid-template-areas: "field field field" "lead . tray";
+}
+
+.composer-lead, .composer-tray {
+  display: flex;
+  align-items: center;
+  height: var(--composer-row);
+}
+.composer-lead { grid-area: lead; }
+.composer-tray { grid-area: tray; gap: 2px; justify-content: flex-end; }
+/* A slot a page fills from script (e.g. Share screen): empty, no room. */
+.composer-tools { display: flex; align-items: center; gap: 2px; }
+.composer-tools:empty { display: none; }
+
+/* --- The field ------------------------------------------------------------- */
+.composer-field { grid-area: field; position: relative; min-width: 0; display: flex; }
 .composer-input {
   flex: 1;
   display: block;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  min-height: var(--composer-btn-size);
-  max-height: calc(var(--composer-max-height) - 2 * var(--composer-pad-y) - 2px);
+  height: var(--composer-row);
+  max-height: var(--composer-field-max);
   margin: 0;
   border: 0;
-  padding: calc((var(--composer-btn-size) - var(--composer-line-height)) / 2) var(--composer-field-pad-x);
+  padding: var(--composer-field-pad-y) var(--composer-field-pad-x);
   resize: none;
-  overflow-y: auto;
-  background: none;
+  overflow: hidden;
+  background: transparent;
   color: var(--composer-ink);
   font-family: var(--composer-font-family);
   font-size: var(--composer-font-size);
   line-height: var(--composer-line-height);
   outline: none;
+  box-shadow: none;
   -webkit-user-select: text;
   user-select: text;
 }
+.composer-pill.is-multiline .composer-input { overflow-y: auto; }
 .composer-input::placeholder { color: var(--composer-placeholder-ink); opacity: 1; }
+/* At rest a long placeholder stays on its line and fades out at the right. */
+.composer-input:placeholder-shown {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--composer-fade)), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--composer-fade)), transparent);
+}
 .composer-input:disabled { cursor: default; }
 
 /* An animated placeholder (typing-placeholder.js) is its own fixed one-line
    span over the field, so its typing never wraps or moves the composer; the
    field's own placeholder is " " so :placeholder-shown still says "empty". */
+.composer-field:has(.compose-placeholder) .composer-input { -webkit-mask-image: none; mask-image: none; }
 .composer-field:has(.compose-placeholder) .composer-input::placeholder { color: transparent; }
 .compose-placeholder {
   position: absolute;
   left: var(--composer-field-pad-x);
-  right: 4px;
-  top: calc((var(--composer-btn-size) - var(--composer-line-height)) / 2);
+  right: var(--composer-field-pad-x);
+  top: var(--composer-field-pad-y);
   height: var(--composer-line-height);
   line-height: var(--composer-line-height);
   font-family: var(--composer-font-family);
@@ -149,45 +184,71 @@
 .compose-placeholder-text { display: inline-block; white-space: pre; will-change: transform; }
 .composer-input:placeholder-shown + .compose-placeholder { visibility: visible; }
 
-/* --- Slots: icon buttons on the bottom line ------------------------------- */
-.composer-tools { display: flex; align-items: center; gap: 2px; flex: none; min-height: var(--composer-btn-size); }
-.composer-tools:empty { display: none; }
-.composer-btn, .composer-send {
+/* --- Buttons --------------------------------------------------------------- */
+.composer-plus, .composer-tool, .composer-mic, .composer-send {
   flex: none;
   box-sizing: border-box;
-  width: var(--composer-btn-size);
-  height: var(--composer-btn-size);
   padding: 0;
   border: 0;
-  border-radius: 50%;
   display: grid;
   place-items: center;
+  background: transparent;
   cursor: pointer;
-  transition: background var(--dur-hover, 150ms) var(--ease-hover, ease), color var(--dur-hover, 150ms) var(--ease-hover, ease), opacity var(--dur-hover, 150ms) var(--ease-hover, ease);
+  transition: background var(--dur-hover, 150ms) var(--ease-hover, ease), color var(--dur-hover, 150ms) var(--ease-hover, ease), opacity var(--dur-hover, 150ms) var(--ease-hover, ease), transform 100ms ease;
 }
-.composer-btn svg, .composer-send svg { width: var(--composer-icon-size); height: var(--composer-icon-size); }
-.composer-btn { background: transparent; color: var(--composer-icon-ink); }
-.composer-btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--composer-icon-hover-bg); color: var(--composer-ink); }
-.composer-btn.is-active, .composer-btn[aria-expanded="true"] { background: var(--composer-icon-hover-bg); color: var(--composer-ink); }
-.composer-btn:disabled, .composer-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.composer-plus svg, .composer-mic svg { width: var(--composer-tool-glyph); height: var(--composer-tool-glyph); }
+.composer-tool svg { width: var(--composer-tool-glyph); height: var(--composer-tool-glyph); }
+.composer-send svg { width: var(--composer-send-glyph); height: var(--composer-send-glyph); }
 
-/* Send: a filled disc at the trailing edge; muted while there is nothing to
-   send (or a reply is on its way). A send smaller than the slot keeps the
-   slot's hit target as a transparent ring. */
+/* [+]: the actions menu, a bordered circle at the bottom left. */
+.composer-plus {
+  width: var(--composer-circle);
+  height: var(--composer-circle);
+  border: 1px solid var(--composer-border);
+  border-radius: 50%;
+  color: var(--composer-icon-ink);
+}
+.composer-plus:hover:not(:disabled):not([aria-disabled="true"]),
+.composer-plus[aria-expanded="true"] { background: var(--composer-tool-hover-bg); }
+
+/* Tool icons: ghost squares, before the mic. */
+.composer-tool {
+  width: var(--composer-tool);
+  height: var(--composer-tool);
+  border-radius: var(--composer-tool-radius);
+  color: var(--composer-icon-ink);
+}
+.composer-tool:hover:not(:disabled):not([aria-disabled="true"]),
+.composer-tool.is-active { background: var(--composer-tool-hover-bg); }
+
+/* Mic: a muted circle, just left of Send. */
+.composer-mic {
+  width: var(--composer-circle);
+  height: var(--composer-circle);
+  border-radius: 50%;
+  color: var(--composer-mic-ink);
+}
+.composer-mic:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--composer-tool-hover-bg); }
+
+/* Send: a filled circle in the bot's colour (composer.js paintSend), or the
+   accent; faded while there is nothing to send. */
 .composer-send {
-  position: relative;
-  width: var(--composer-send-size);
-  height: var(--composer-send-size);
-  margin: calc((var(--composer-btn-size) - var(--composer-send-size)) / 2);
+  width: var(--composer-circle);
+  height: var(--composer-circle);
+  border-radius: 50%;
   background: var(--composer-send-bg);
   color: var(--composer-send-ink);
+  box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--composer-send-bg) 65%, transparent);
 }
-.composer-send::before { content: ""; position: absolute; inset: calc((var(--composer-send-size) - var(--composer-btn-size)) / 2); border-radius: 50%; }
-.composer-send:disabled { background: var(--composer-send-disabled-bg); color: var(--composer-send-disabled-ink); cursor: default; }
-.composer-btn[hidden], .composer-send[hidden] { display: none; }
+.composer-send:active:not(:disabled) { transform: scale(0.97); }
+.composer-send:disabled { opacity: 0.45; cursor: default; }
 
-.composer-btn:focus-visible, .composer-send:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; }
+.composer-plus:disabled, .composer-plus[aria-disabled="true"],
+.composer-tool:disabled, .composer-tool[aria-disabled="true"],
+.composer-mic:disabled, .composer-mic[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+:is(.composer-plus, .composer-tool, .composer-mic, .composer-send)[hidden] { display: none; }
+:is(.composer-plus, .composer-tool, .composer-mic, .composer-send):focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer-pill, .composer-btn, .composer-send { transition: none; }
+  .composer-pill, .composer-plus, .composer-tool, .composer-mic, .composer-send { transition: none; }
 }

@@ -863,9 +863,7 @@
 
   function updateComposerButtons () {
     const hasText = composeEls.input.value.trim().length > 0 || Boolean(composerState?.attachments?.screenshot) || Boolean(composerState?.attachments?.file)
-    composeEls.send.hidden = !hasText
-    composeEls.mic.hidden = hasText
-    composeEls.send.disabled = sending || Boolean(composerState?.awaiting)
+    composeEls.send.disabled = !hasText || sending || Boolean(composerState?.awaiting)
   }
 
   function renderComposer (cv) {
@@ -874,6 +872,7 @@
     if (cv.manager) {
       avatars.paint(composeEls.avatar, cv.manager)
       composeEls.name.textContent = cv.manager.name || 'Manager'
+      window.CmaComposer.paintSend(composeEls.form.querySelector('.composer-pill'), cv.manager.avatar_color)
     }
     // The session so far, both sides, whole; then what was just sent and its
     // reply (kept as one element, so a streaming reply grows in place).
@@ -931,7 +930,7 @@
     updateComposerButtons()
     const ok = await api.send(text)
     sending = false
-    if (ok) { composeEls.input.value = ''; autosizeInput(); reportHeight() }
+    if (ok) { composeEls.input.value = ''; autosizeInput() }
     updateComposerButtons()
   }
   composeEls.form.addEventListener('submit', (event) => {
@@ -947,16 +946,9 @@
       sendComposed()
     }
   })
-  function autosizeInput () {
-    const input = composeEls.input
-    input.style.height = 'auto'
-    input.style.height = `${input.scrollHeight}px`
-  }
-  composeEls.input.addEventListener('input', () => {
-    autosizeInput()
-    updateComposerButtons()
-    reportHeight()
-  })
+  const composerField = window.CmaComposer.attach(composeEls.input, { onResize: reportHeight })
+  const autosizeInput = () => composerField.sync()
+  composeEls.input.addEventListener('input', updateComposerButtons)
   // Dictation happens in the app's composer, where the microphone works.
   composeEls.mic.addEventListener('click', () => api.openInApp('manager'))
   composeEls.open.addEventListener('click', () => api.openInApp('manager'))

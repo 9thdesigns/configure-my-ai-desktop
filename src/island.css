@@ -458,6 +458,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .island.is-composing .island-clip > * { flex: none; }
 .island.is-composing .compose { flex: 0 1 auto; min-height: 0; }
 .island.is-composing .compose-lines { flex: 0 1 auto; min-height: 0; }
+/* The window is its viewport and follows its content, so the field's cap
+   is 40% of the window's tallest (440px), not of the viewport. */
+.compose { --composer-field-max: 176px; }
 /* Nothing is clamped: every message whole, line breaks kept, and the session
    scrolls inside the lines box. Yours on the right in a bubble, the
    Manager's on the left. */
@@ -495,7 +498,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding: 4px 8px; border: 0; border-radius: 10px; background: none;
   color: var(--chat-ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
 }
-.compose-task:hover:not(:disabled) { background: var(--composer-send-disabled-bg); }
+.compose-task:hover:not(:disabled) { background: var(--composer-tool-hover-bg); }
 .compose-task:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 1px; }
 .compose-task:disabled { cursor: default; }
 .compose-task-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #3b82f6; animation: compose-dot 1.6s ease-in-out infinite; }
@@ -626,4 +629,4 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :root[data-transparency="reduce"] .composer-pill,
 :root[data-transparency="reduce"] .chip-row { border-color: #3a3938; }
 :root[data-transparency="reduce"] .chip-x:hover,
-:root[data-transparency="reduce"] .composer-btn:hover:not([aria-disabled="true"]) { background: #2f2e2d; }
+:root[data-transparency="reduce"] :is(.composer-plus, .composer-mic):hover:not([aria-disabled="true"]) { background: #2f2e2d; }

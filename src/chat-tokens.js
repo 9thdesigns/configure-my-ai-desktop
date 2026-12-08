@@ -26,7 +26,7 @@ const MAX_BYTES = 16 * 1024
 const MAX_URL = 300
 const PATH = /^\/desktop\/chat_tokens-[0-9a-f]{8,64}\.css$/
 
-// The names the widget's rules read (widget.css), and so the ones the web
+// The names the widget's rules read (widget.css, composer.css), and so the ones the web
 // sheet sets. Others are kept (harmless, and forward-compatible) but at
 // least one of these must be present.
 const TOKENS = Object.freeze([
@@ -37,8 +37,9 @@ const TOKENS = Object.freeze([
   '--bubble-user-bg', '--bubble-user-ink', '--bubble-bot-bg', '--bubble-bot-ink', '--bubble-system-ink',
   '--chat-time-sep-ink', '--chat-delivered-ink',
   '--composer-bg', '--composer-border', '--composer-border-focus', '--composer-radius',
-  '--composer-min-height', '--composer-max-height', '--composer-placeholder-ink', '--composer-icon-ink',
-  '--composer-send-bg', '--composer-send-ink', '--composer-send-disabled-bg',
+  '--composer-min-height', '--composer-field-max', '--composer-placeholder-ink', '--composer-icon-ink',
+  '--composer-ink', '--composer-mic-ink', '--composer-tool-hover-bg', '--composer-shadow', '--composer-shadow-focus',
+  '--composer-send-bg', '--composer-send-ink',
 ])
 
 const SELECTORS = new Map([

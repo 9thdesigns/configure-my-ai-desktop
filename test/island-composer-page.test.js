@@ -1,9 +1,9 @@
 // The island page's Manager composer, in Playwright on a paused fake clock
 // (every frame is the test's to run): a click asks main to open it; open,
 // the shell springs to 440 wide with 24px corners and 18px shoulders, and its
-// rows come in 90ms later, 40ms apart, blur clearing; the composer is a 32px
-// pill with 13px text (OpenBot's island reply), the mic at the trailing edge
-// until there is text and then a 24px send; Enter sends; the reply comes in as if typed; Esc takes
+// rows come in 90ms later, 40ms apart, blur clearing; the composer is the
+// shared shell (composer.css): 52px at rest, [+] leading, mic and a 36px send
+// trailing, growing with Shift+Enter lines; Enter sends; the reply comes in as if typed; Esc takes
 // the content out over 280ms before asking main to close, then the shell
 // closes. Reduced motion: opacity fades. Skipped where Playwright (or its
 // Chromium) is not installed.
@@ -106,25 +106,52 @@ pageTest('open: 440 wide, 24px corners, 18px shoulders and the open shadow; rows
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.role), 'input', 'focus in the composer')
 })
 
-pageTest('the composer: a 32px pill, 13px text; the mic at the trailing edge, a 24px send (28px to hit) once there is text', async (page) => {
+pageTest('the composer: the shared shell — 52px, 15px text; [+] at the leading edge, mic then a 36px send at the trailing edge', async (page) => {
   await open(page)
   await page.clock.runFor(1500)
-  assert.equal(Math.round((await box(page, '.composer-pill')).height), 32)
-  assert.equal(await cs(page, '[data-role="input"]', 'fontSize'), '13px')
+  assert.equal(Math.round((await box(page, '.composer-pill')).height), 52)
+  assert.equal(await cs(page, '.composer-pill', 'borderTopLeftRadius'), '24px')
+  assert.equal(await cs(page, '.composer-pill', 'backgroundColor'), 'rgb(37, 37, 37)', 'the dark shell')
+  assert.equal(await cs(page, '[data-role="input"]', 'fontSize'), '15px')
   assert.equal(await page.locator('[data-role="mic"]').isVisible(), true)
-  assert.equal(await page.locator('[data-role="send"]').isVisible(), false)
+  assert.equal(await page.locator('[data-role="send"]').isVisible(), true)
+  assert.equal(await page.locator('[data-role="send"]').isDisabled(), true, 'nothing to send yet')
   const actions = await box(page, '[data-role="compose-actions"]')
   const pill = await box(page, '.composer-pill')
+  assert.deepEqual([actions.width, actions.height], [36, 36], 'a 36px [+] circle')
   assert.ok(actions.x - pill.x < 10, 'actions at the leading edge')
   assert.equal(await page.locator('[data-role="compose-actions"]').getAttribute('aria-haspopup'), 'menu')
   await page.fill('[data-role="input"]', 'Show me the plan')
-  assert.equal(await page.locator('[data-role="mic"]').isVisible(), false)
+  assert.equal(await page.locator('[data-role="mic"]').isVisible(), true, 'the mic stays, just left of send')
+  assert.equal(await page.locator('[data-role="send"]').isDisabled(), false)
   const send = await box(page, '[data-role="send"]')
-  assert.deepEqual([send.width, send.height], [24, 24])
-  const hit = await page.locator('[data-role="send"]').evaluate((el) => { const b = getComputedStyle(el, '::before'); return [parseFloat(b.width), parseFloat(b.height)] })
-  assert.deepEqual(hit, [28, 28], 'a 28px hit target around the 24px disc')
+  const mic = await box(page, '[data-role="mic"]')
+  assert.deepEqual([send.width, send.height], [36, 36])
+  assert.ok(mic.x + mic.width <= send.x + 1 && send.x - (mic.x + mic.width) < 4, 'mic immediately left of send')
   assert.ok(pill.x + pill.width - (send.x + send.width) < 10, 'send at the trailing edge')
+  assert.equal(await cs(page, '[data-role="send"]', 'backgroundColor'), 'rgb(35, 29, 27)', "send in the Manager's colour")
   assert.equal(await page.locator('.compose-line').count(), 2, 'the session so far')
+})
+
+pageTest('the composer grows: Shift+Enter adds a line, the field takes its own row, and the island holds at 440px', async (page) => {
+  const long = 'A long answer.\n'.repeat(40).trim()
+  await open(page, { ...COMPOSER, history: [{ id: '1', role: 'assistant', body: long }] })
+  await page.clock.runFor(1500)
+  await page.fill('[data-role="input"]', 'one')
+  await page.press('[data-role="input"]', 'Shift+Enter')
+  await page.locator('[data-role="input"]').pressSequentially('two')
+  assert.equal(await page.inputValue('[data-role="input"]'), 'one\ntwo', 'Shift+Enter is a new line, not a send')
+  assert.deepEqual(await calls(page, 'send'), [])
+  await page.clock.runFor(400)
+  assert.equal(await page.locator('.composer-pill').evaluate((n) => n.classList.contains('is-multiline')), true)
+  assert.equal(Math.round((await box(page, '[data-role="input"]')).height), 68, 'two 24px lines and the field padding')
+  await page.fill('[data-role="input"]', Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n'))
+  await page.clock.runFor(400)
+  assert.equal(Math.round((await box(page, '[data-role="input"]')).height), 176, "capped at 40% of the island's 440px")
+  assert.ok((await box(page, '.island-clip')).height <= 440, 'the island holds at its window')
+  const pill = await box(page, '.composer-pill')
+  const clip = await box(page, '.island-clip')
+  assert.ok(pill.y + pill.height <= clip.y + clip.height, 'the composer is never cut off')
 })
 
 pageTest('the whole session, unclamped and scrollable; "Open session · Reset" between it and the composer', async (page) => {

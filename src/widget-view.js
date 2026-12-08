@@ -68,7 +68,7 @@
   // and takes no room.
   const toolsSlot = $('[data-slot="composer-tools"]', composer)
   const screenButton = (() => {
-    const button = el('button', 'composer-btn btn-screen')
+    const button = el('button', 'composer-tool btn-screen')
     button.type = 'button'
     button.dataset.action = 'share-screen'
     button.setAttribute('aria-label', 'Share screen')
@@ -1177,6 +1177,7 @@
     const fromCard = layout.mode === 'thread'
     const title = fromCard && layout.threadTitle ? layout.threadTitle : null
     paintAvatar($('[data-role="head-avatar"]', popover), bot)
+    window.CmaComposer.paintSend($('.composer-pill', composer), bot.avatar_color)
     setText($('[data-role="head-name"]', popover), title || bot.name)
     setText($('[data-role="head-state"]', popover), title ? `${bot.name} · ${bot.label}` : bot.label)
     const back = $('[data-action="back"]', popover)
@@ -1680,11 +1681,16 @@
   // caps it, and scrolls past that); send is live once there is text.
   // A growing field shrinks the thread above it: one that was at the
   // bottom stays there.
+  // The shared composer (composer.js) sizes the field and moves it to its
+  // own row once it wraps; this keeps the thread pinned and send live.
+  let stickBeforeGrow = false
+  compose.addEventListener('input', () => { stickBeforeGrow = nearBottom() }, { capture: true })
+  const composerField = window.CmaComposer.attach(compose, {
+    onResize: () => { if (stickBeforeGrow) messagesEl.scrollTop = messagesEl.scrollHeight },
+  })
   function autosize () {
-    const stick = nearBottom()
-    compose.style.height = 'auto'
-    compose.style.height = `${compose.scrollHeight}px`
-    if (stick) messagesEl.scrollTop = messagesEl.scrollHeight
+    stickBeforeGrow = nearBottom()
+    composerField.sync()
     sendButton.disabled = busy || !canSend()
     syncPlaceholder()
   }
@@ -1693,7 +1699,10 @@
     event.preventDefault()
     sendMessage()
   })
-  compose.addEventListener('input', autosize)
+  compose.addEventListener('input', () => {
+    sendButton.disabled = busy || !canSend()
+    syncPlaceholder()
+  })
   compose.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault()
@@ -1806,6 +1815,9 @@
       if (panel.hidden || 'closing' in panel.dataset) continue
       panel.style.top = `${next.popoverTop}px`
       panel.style.height = `${next.popoverHeight}px`
+      // The composer's field caps at 40% of the panel (the web's 40% of the
+      // viewport; this window is taller than the panel).
+      panel.style.setProperty('--composer-field-max', `${Math.round(next.popoverHeight * 0.4)}px`)
     }
     if (pickerOpened) {
       pickerQuery.value = ''
