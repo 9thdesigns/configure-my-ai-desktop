@@ -1214,7 +1214,8 @@
   let toBottom = true // the next render scrolls to the bottom regardless
   let statusRow = null
   // The user's message a send answered beside the running work ("responded")
-  // left last: "Replying…" shows until an assistant message follows it.
+  // left last: the typing bubble ("Replying") shows until an assistant
+  // message follows it.
   let replyingAfter = null
 
   const nearBottom = () => messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 40
@@ -1260,10 +1261,12 @@
     if (item.kind === 'typing') {
       if (row.className !== 'typing') {
         row.className = 'typing'
-        row.setAttribute('aria-label', 'Typing')
+        row.setAttribute('role', 'status')
         row.textContent = ''
         for (let i = 0; i < 3; i++) row.append(document.createElement('i'))
       }
+      const label = item.label || 'Typing'
+      if (row.getAttribute('aria-label') !== label) row.setAttribute('aria-label', label)
       return
     }
     if (item.kind === 'separator') {
@@ -1339,10 +1342,10 @@
 
     const atBottom = toBottom || nearBottom()
     if (replyingAfter && !format.awaitingReply(thread, replyingAfter)) replyingAfter = null
-    const items = format.threadItems(thread, { outbox, runningWork: conversation.running_work, replyingAfter })
-    // The bot is working on an answer: its typing dots, last ("Replying…"
-    // says it already).
-    if (!replyingAfter && botById(layout.botId)?.mood === 'working') items.push({ key: 'typing', kind: 'typing' })
+    // The typing bubble while a reply is on its way or the bot is working
+    // on an answer; "Working on …" under it.
+    const typing = botById(layout.botId)?.mood === 'working'
+    const items = format.threadItems(thread, { outbox, runningWork: conversation.running_work, replyingAfter, typing })
     const keys = new Set(items.map((item) => item.key))
 
     // Something kept on screen, to hold the view still if rows above it go.
