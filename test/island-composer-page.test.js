@@ -29,7 +29,7 @@ function stubBridge () {
     onAvatarCss: on('css'),
     onChatCss: on('chatCss'),
     onComposer: on('composer'),
-    send: async (text) => { cma.calls.push(['send', text]); return cma.sendResult },
+    send: async (text) => { cma.calls.push(['send', text]); return cma.hold ? new Promise((resolve) => { cma.release = resolve }) : cma.sendResult },
     answer: async () => false,
     decide: async () => false,
   }
@@ -221,6 +221,58 @@ pageTest('a send main refused keeps the text and says so', async (page) => {
   await page.press('[data-role="input"]', 'Enter')
   assert.equal(await page.inputValue('[data-role="input"]'), 'Hello')
   await page.evaluate((c) => window.__cma.composer({ ...c, error: 'send' }), COMPOSER)
+  assert.match(await page.locator('.compose-line.is-error').textContent(), /Couldn’t send that/)
+})
+
+pageTest('Enter: the sent line and the dots at once, before main answers (the POST can take seconds)', async (page) => {
+  await open(page, { ...COMPOSER, error: 'timeout' })
+  await page.clock.runFor(1500)
+  await page.evaluate(() => { window.__cma.hold = true })
+  await page.fill('[data-role="input"]', 'Show me the plan')
+  await page.press('[data-role="input"]', 'Enter')
+  // No push from main yet, no frame run: already there.
+  assert.equal(await page.locator('.compose-line.is-sent').textContent(), 'Show me the plan')
+  assert.equal(await page.locator('.compose-typing').count(), 1)
+  assert.equal(await page.locator('.compose-line.is-error').count(), 0, 'an old error gives way')
+  assert.equal(await page.inputValue('[data-role="input"]'), '', 'the text went up as the sent line')
+  assert.equal(await page.locator('[data-role="send"]').isDisabled(), true, 'one at a time')
+  // Main's own push for it (pending), then its answer: the reply, no dots.
+  await page.evaluate((c) => window.__cma.composer({ ...c, sent: { body: 'Show me the plan' }, awaiting: true, pending: true }), COMPOSER)
+  assert.equal(await page.locator('.compose-typing').count(), 1)
+  await page.evaluate((c) => window.__cma.composer({ ...c, sent: { body: 'Show me the plan' }, awaiting: false, reply: { id: 'r1', body: 'Here.' } }), COMPOSER)
+  assert.equal(await page.locator('.compose-typing').count(), 0)
+  await page.evaluate(() => window.__cma.release(true))
+  await page.clock.runFor(500)
+  assert.equal(await page.locator('.compose-line.is-reply').textContent(), 'Here.')
+  assert.equal(await page.inputValue('[data-role="input"]'), '')
+})
+
+pageTest('the dots are not held still while composing (the open island is not ambient-paused)', async (page) => {
+  await open(page)
+  await page.clock.runFor(1500)
+  await page.evaluate(() => { window.__cma.hold = true })
+  await page.fill('[data-role="input"]', 'Hi')
+  await page.press('[data-role="input"]', 'Enter')
+  assert.equal(await page.evaluate(() => document.visibilityState), 'visible')
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.ambient ?? null), null)
+  assert.equal(await cs(page, '.compose-typing span', 'animationPlayState'), 'running')
+})
+
+pageTest('a send that fails after the optimistic line: the text comes back to the field, and the error shows', async (page) => {
+  await open(page)
+  await page.clock.runFor(1500)
+  await page.evaluate(() => { window.__cma.hold = true })
+  await page.fill('[data-role="input"]', 'Hello there')
+  await page.press('[data-role="input"]', 'Enter')
+  assert.equal(await page.locator('.compose-typing').count(), 1)
+  // Main: pending, then the failure (error, nothing sent), then false.
+  await page.evaluate((c) => window.__cma.composer({ ...c, sent: { body: 'Hello there' }, awaiting: true, pending: true }), COMPOSER)
+  await page.evaluate((c) => window.__cma.composer({ ...c, error: 'send' }), COMPOSER)
+  await page.evaluate(() => window.__cma.release(false))
+  await page.clock.runFor(100)
+  assert.equal(await page.inputValue('[data-role="input"]'), 'Hello there')
+  assert.equal(await page.locator('.compose-typing').count(), 0)
+  assert.equal(await page.locator('.compose-line.is-sent').count(), 0)
   assert.match(await page.locator('.compose-line.is-error').textContent(), /Couldn’t send that/)
 })
 

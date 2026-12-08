@@ -258,6 +258,37 @@ test('Enter sends to the Manager over the widget route; the reply is polled for 
   assert.equal(composer().reply.body, 'Reply to: Show me the plan')
 })
 
+test('Enter: the sent line and the dots go out at once, before the POST answers; a second send waits', async (t) => {
+  const feed = fakeFeed({ replyAfter: 1 })
+  const real = feed.sendMessage
+  let release = null
+  feed.sendMessage = (input, options) => new Promise((resolve) => { release = () => resolve(real(input, options)) })
+  const { ipc, win, composer } = await start(t, { feed })
+  ipc.emit('cma-island:compose', win)
+  await flush()
+  // Same words as an earlier message with an answer under it: never that answer.
+  const sending = ipc.emit('cma-island:send', win, 'Go on')
+  assert.deepEqual([composer().sent, composer().awaiting, composer().reply, composer().pending, composer().error], [{ body: 'Go on' }, true, null, true, null])
+  assert.deepEqual(composer().history.map((l) => l.id), ['1', '2', '3', '4'], 'the session so far stays above it')
+  assert.equal(await ipc.emit('cma-island:send', win, 'again'), false, 'one at a time')
+  release()
+  assert.equal(await sending, true)
+  assert.deepEqual([composer().sent.body, composer().awaiting, composer().pending], ['Go on', true, undefined])
+  t.mock.timers.tick(C.REPLY_POLL_MS)
+  await flush()
+  assert.equal(composer().reply.body, 'Reply to: Go on')
+})
+
+test('a send that fails after the optimistic line: no sent line, no dots, the error', async (t) => {
+  const { ipc, win, composer } = await start(t, { feed: fakeFeed({ failSend: true }) })
+  ipc.emit('cma-island:compose', win)
+  await flush()
+  const sending = ipc.emit('cma-island:send', win, 'Hello')
+  assert.deepEqual([composer().sent, composer().awaiting], [{ body: 'Hello' }, true])
+  assert.equal(await sending, false)
+  assert.deepEqual([composer().sent, composer().awaiting, composer().pending, composer().error], [null, false, undefined, 'send'])
+})
+
 test('junk and a closed composer send nothing', async (t) => {
   const { ipc, win, feed } = await start(t)
   assert.equal(await ipc.emit('cma-island:send', win, 'not open'), false)
