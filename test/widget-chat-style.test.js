@@ -75,39 +75,55 @@ const style = (page, sel, props) => page.locator(sel).first().evaluate((n, props
 const gap = async (page, a, b) => (await box(page, b)).top - (await box(page, a)).bottom
 const rowTexts = (page) => page.$$eval('[data-role="messages"] > li', (n) => n.map((li) => `${li.className.split(' ')[0]}:${li.textContent}`))
 
-pageTest('composer: a pill that grows with multiline text up to its cap; the composer height never moves for the placeholder', async (page) => {
-  await openChat(page, conv(THREAD), { ...BOT, name: 'A bot with a really remarkably long name that will not fit on one line' })
-  const ph = '[data-role="compose-placeholder"]'
+pageTest('composer: the shared shell — one 52px line at rest; wrapping moves the field to its own row and grows it up to its cap', async (page) => {
+  await openChat(page)
   const one = await box(page, 'textarea')
-  const p = await page.$eval(ph, (n) => ({ h: n.getBoundingClientRect().height, vis: getComputedStyle(n).visibility, ws: getComputedStyle(n).whiteSpace }))
-  assert.equal(p.vis, 'visible', 'shown while empty')
-  assert.equal(p.ws, 'nowrap')
-  assert.equal(p.h, 20, 'one 20px line')
-  assert.match(await page.$eval('textarea', (n) => n.getAttribute('aria-label')), /^Message A bot with/, 'the field is labelled with the first hint')
-  const pill = await style(page, '.composer-pill', ['border-top-left-radius'])
-  assert.equal(pill['border-top-left-radius'], '22px')
+  assert.equal(Math.round((await box(page, '.composer-pill')).height), 52, 'one line at rest: 44px row + 4px pad + borders')
+  assert.equal(one.height, 44)
+  const pill = await style(page, '.composer-pill', ['border-top-left-radius', 'border-top-width'])
+  assert.deepEqual(pill, { 'border-top-left-radius': '24px', 'border-top-width': '1px' })
+  assert.deepEqual(await style(page, 'textarea', ['font-size', 'line-height', 'padding-top', 'padding-left']), { 'font-size': '15px', 'line-height': '24px', 'padding-top': '10px', 'padding-left': '8px' })
+  const send = await box(page, '.composer-send')
+  assert.deepEqual([send.width, send.height], [36, 36], 'a 36px send circle')
+  assert.equal(await page.$eval('.composer-send', (n) => getComputedStyle(n).opacity), '0.45', 'faded with nothing to send')
+  assert.ok(send.left > one.right - 1, 'send on the same row, after the field')
 
   await page.locator('textarea').fill('one\ntwo\nthree')
   await page.locator('textarea').dispatchEvent('input')
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))))
+  assert.equal(await page.$eval('.composer-pill', (n) => n.classList.contains('is-multiline')), true)
   const three = await box(page, 'textarea')
-  assert.ok(three.height >= one.height + 30, `grew: ${one.height} → ${three.height}`)
-  assert.equal(await page.$eval(ph, (n) => getComputedStyle(n).visibility), 'hidden', 'hidden once there is text')
-  assert.equal(await page.$eval('.btn-send', (n) => n.disabled), false, 'send is live')
-  // The send button stays on the bottom line as the pill grows.
-  assert.ok(Math.abs((await box(page, '.btn-send')).bottom - (await box(page, '.composer-pill')).bottom) <= 6)
+  assert.equal(three.height, 92, 'three 24px lines and the field padding')
+  assert.ok((await box(page, '.composer-send')).top >= three.bottom - 1, 'the field on its own row above the controls')
+  assert.equal(await page.$eval('.composer-send', (n) => n.disabled), false, 'send is live')
   const list = await page.$eval('[data-role="messages"]', (n) => n.scrollHeight - n.scrollTop - n.clientHeight)
   assert.ok(list < 2, 'the thread, shrunk by the taller composer, is still at the bottom')
 
   await page.locator('textarea').fill(Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n'))
   await page.locator('textarea').dispatchEvent('input')
   const capped = await box(page, 'textarea')
-  assert.equal(capped.height, 128, 'capped at --composer-max-height (140px) less the pill padding')
-  assert.ok((await box(page, '.composer-pill')).height <= 140)
+  assert.equal(capped.height, 208, 'capped at 40% of the 520px panel, then it scrolls')
 
   await page.locator('textarea').fill('')
   await page.locator('textarea').dispatchEvent('input')
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))))
   assert.equal((await box(page, 'textarea')).height, one.height, 'back to one line')
-  assert.equal(await page.$eval('.btn-send', (n) => n.disabled), true, 'nothing to send')
+  assert.equal(Math.round((await box(page, '.composer-pill')).height), 52)
+  assert.equal(await page.$eval('.composer-send', (n) => n.disabled), true, 'nothing to send')
+})
+
+pageTest('composer: a long line goes to its own row, and back once it fits again', async (page) => {
+  await openChat(page)
+  await page.locator('textarea').fill('a short line')
+  await page.locator('textarea').dispatchEvent('input')
+  assert.equal(await page.$eval('.composer-pill', (n) => n.classList.contains('is-multiline')), false, 'short text stays on the one line')
+  await page.locator('textarea').fill('word '.repeat(30).trim())
+  await page.locator('textarea').dispatchEvent('input')
+  assert.equal(await page.$eval('.composer-pill', (n) => n.classList.contains('is-multiline')), true, 'text that would wrap takes its own row')
+  assert.equal(await page.$eval('textarea', (n) => n.getAttribute('wrap')), 'soft')
+  await page.locator('textarea').fill('a short line')
+  await page.locator('textarea').dispatchEvent('input')
+  assert.equal(await page.$eval('.composer-pill', (n) => n.classList.contains('is-multiline')), false, 'fits again: back to one line')
 })
 
 // The placeholder, frame by frame, on Playwright's fake clock.
@@ -158,8 +174,8 @@ pageTest('placeholder: types its hint on one line, the window following the care
   assert.ok(typing.length >= hint.length - 1, 'one character per frame')
   typing.forEach((f, k) => {
     assert.ok(hint.startsWith(f.text), `frame ${k} types a head of the hint`)
-    assert.equal(f.lineHeight, 20, 'one line')
-    assert.equal(f.innerHeight, 20, 'never wraps')
+    assert.equal(f.lineHeight, 24, 'one line')
+    assert.equal(f.innerHeight, 24, 'never wraps')
     assert.equal(f.pill, frames[0].pill, 'the composer height stays put')
     if (k) assert.ok(f.offset >= typing[k - 1].offset, `offset never decreases (${typing[k - 1].offset} → ${f.offset})`)
     assert.equal(f.offset, Math.max(0, ...typing.slice(0, k + 1).map((g) => Math.ceil(g.typedWidth - g.room))), 'offset = typed width past the room')
@@ -241,14 +257,23 @@ pageTest('the web app\'s token sheet overrides the bundled values', async (page)
   assert.equal((await style(page, '[data-message-id="a"]', ['border-top-right-radius']))['border-top-right-radius'], '20px')
 })
 
-for (const [scheme, user, bot] of [['light', 'rgb(35, 29, 27)', 'rgb(241, 239, 236)'], ['dark', 'rgb(245, 244, 242)', 'rgb(42, 42, 40)']]) {
+for (const [scheme, user, bot, shell, line, ink, focus] of [['light', 'rgb(35, 29, 27)', 'rgb(241, 239, 236)', 'rgb(255, 255, 255)', 'rgba(10, 10, 10, 0.08)', 'rgb(35, 29, 27)', 'rgba(88, 150, 227, 0.47)'], ['dark', 'rgb(245, 244, 242)', 'rgb(42, 42, 40)', 'rgb(37, 37, 37)', 'rgba(255, 255, 255, 0.1)', 'rgba(255, 255, 255, 0.82)', 'rgba(116, 176, 251, 0.48)']]) {
   pageTest(`${scheme}: bubbles, composer and send take the ${scheme} tokens`, async (page) => {
     await openChat(page)
     assert.equal((await style(page, '.message.is-user', ['background-color']))['background-color'], user)
     assert.equal((await style(page, '.message.is-assistant', ['background-color']))['background-color'], bot)
-    const pill = (await style(page, '.composer-pill', ['background-color']))['background-color']
-    const surface = (await style(page, '.popover', ['background-color']))['background-color']
-    assert.notEqual(pill, surface, 'the pill sits on its own fill')
+    await page.evaluate(() => document.activeElement && document.activeElement.blur())
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))))
+    const pill = await style(page, '.composer-pill', ['background-color', 'border-top-color', 'box-shadow'])
+    assert.equal(pill['background-color'], shell, 'the shared shell fill')
+    assert.equal(pill['border-top-color'], line, 'the shared hairline')
+    assert.match(pill['box-shadow'], /rgba\(0, 25, 53, 0\.05\) 0px 1px 2px/, 'the resting shadow')
+    assert.equal((await style(page, 'textarea', ['color']))['color'], ink)
+    await page.focus('textarea')
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))))
+    const focused = await style(page, '.composer-pill', ['border-top-color', 'outline-style'])
+    assert.equal(focused['border-top-color'], focus, 'focus: the border takes the brand, no ring')
+    assert.equal((await style(page, 'textarea', ['outline-style']))['outline-style'], 'none')
   }, { colorScheme: scheme })
 }
 
@@ -291,14 +316,15 @@ pageTest('a send shows at once as "Sending…", then the same bubble is "Deliver
   assert.equal((await rowTexts(page)).at(-1), 'delivery:Sending…')
 })
 
-pageTest('composer tools: the slot is there, takes no room empty, and shows what mounts in it; no attach or mic yet', async (page) => {
+pageTest('composer tools: the tray slot is there, takes no room empty, and shows what mounts in it; no attach or mic yet', async (page) => {
   await openChat(page)
   const slot = '[data-slot="composer-tools"]'
   assert.equal(await page.$eval(slot, (n) => getComputedStyle(n).display), 'none')
   assert.equal(await page.$$eval('.composer button', (n) => n.length), 1, 'only send')
   await page.$eval(slot, (n) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Share screen'; b.style.width = '32px'; b.style.height = '32px'; n.append(b) })
   assert.equal(await page.$eval(slot, (n) => getComputedStyle(n).display), 'flex')
-  assert.ok((await box(page, slot)).right <= (await box(page, 'textarea')).left, 'left of the field')
+  assert.ok((await box(page, slot)).left >= (await box(page, 'textarea')).right - 1, 'in the tray, after the field')
+  assert.ok((await box(page, slot)).right <= (await box(page, '.composer-send')).left, 'before send')
 })
 
 pageTest('the bundled Inter loads under the page CSP', async (page) => {

@@ -400,10 +400,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* --- The Manager composer (island-composer.js, island-view.js) ----------
    Click the island and it opens 440 wide into the Manager: its avatar and
-   name, its last two lines, and a composer — a 32px pill, 13px text, an
-   actions button at the leading edge and, at the trailing edge, the mic
-   (empty) or a 24px send (once there is text). The composer wears the web
-   composer's tokens: the web app's sheet (the feed's chat_css_url,
+   name, the session, and the shared composer (composer.css): an actions
+   button at the leading edge and, at the trailing edge, the mic (empty) or
+   send (once there is text). The web app's sheet (the feed's chat_css_url,
    chat-tokens.js) is adopted after this one, and the island is always dark
    (data-theme="dark" on the root), so the sheet's dark block wins; these
    are the bundled dark values it overrides. */
@@ -420,14 +419,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
   --chat-line-height: 20px;
   --chat-ink: #f5f4f2;
   --chat-muted: #a39e9a;
-  --composer-bg: #1d1c1b;
-  --composer-border: rgba(255, 255, 255, 0.12);
-  --composer-border-focus: rgba(255, 255, 255, 0.28);
-  --composer-placeholder-ink: #8c8681;
-  --composer-icon-ink: #a39e9a;
-  --composer-send-bg: #f5f4f2;
-  --composer-send-ink: #0a0a0a;
-  --composer-send-disabled-bg: rgba(255, 255, 255, 0.12);
 }
 
 .compose { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -460,6 +451,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding-right: 2px;
 }
 .compose-lines > * { flex: none; }
+/* A composer grown with its text pushes against that 440px: the island
+   holds at it and the session box gives up the room, so the composer is
+   never cut off. */
+.island.is-composing .island-clip { max-height: 440px; }
+.island.is-composing .island-clip > * { flex: none; }
+.island.is-composing .compose { flex: 0 1 auto; min-height: 0; }
+.island.is-composing .compose-lines { flex: 0 1 auto; min-height: 0; }
+/* The window is its viewport and follows its content, so the field's cap
+   is 40% of the window's tallest (440px), not of the viewport. */
+.compose { --composer-field-max: 176px; }
 /* Nothing is clamped: every message whole, line breaks kept, and the session
    scrolls inside the lines box. Yours on the right in a bubble, the
    Manager's on the left. */
@@ -497,7 +498,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding: 4px 8px; border: 0; border-radius: 10px; background: none;
   color: var(--chat-ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
 }
-.compose-task:hover:not(:disabled) { background: var(--composer-send-disabled-bg); }
+.compose-task:hover:not(:disabled) { background: var(--composer-tool-hover-bg); }
 .compose-task:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 1px; }
 .compose-task:disabled { cursor: default; }
 .compose-task-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #3b82f6; animation: compose-dot 1.6s ease-in-out infinite; }
@@ -523,54 +524,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .compose-typing span:nth-child(3) { animation-delay: 0.3s; }
 @keyframes compose-dot { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
 
-.composer-pill {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 32px;
-  padding: 0 3px;
-  background: var(--composer-bg);
-  border: 1px solid var(--composer-border);
-  border-radius: 16px;
-}
-.composer-pill:focus-within { border-color: var(--composer-border-focus); }
-.composer-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  padding: 0 6px;
-  background: none;
-  color: var(--chat-ink);
-  font-family: var(--chat-font-family);
-  font-size: 13px;
-  outline: none;
-  -webkit-user-select: text;
-  user-select: text;
-}
-.composer-input::placeholder { color: var(--composer-placeholder-ink); }
-.composer-btn, .composer-send {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-}
-/* OpenBot's island reply: a 32px pill, 13px text, a 24px send inside it. The
-   send keeps a 28px hit target (a transparent ring around the 24px disc). */
-.composer-send { width: 24px; height: 24px; position: relative; margin-right: 1px; }
-.composer-send::before { content: ""; position: absolute; inset: -2px; border-radius: 50%; }
-.composer-btn { background: none; color: var(--composer-icon-ink); }
-.composer-btn:hover:not([aria-disabled="true"]) { background: var(--composer-send-disabled-bg); color: var(--chat-ink); }
-.composer-btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
-.composer-send { background: var(--composer-send-bg); color: var(--composer-send-ink); }
-.composer-send:disabled { background: var(--composer-send-disabled-bg); color: var(--chat-muted); cursor: default; }
-.composer-btn[hidden], .composer-send[hidden] { display: none; }
-.composer-btn:focus-visible, .composer-send:focus-visible, .compose-open:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; }
-.composer-pill:has(.composer-input:focus-visible) { outline: 2px solid #8fb3ff; outline-offset: 2px; }
+.compose-open:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; }
 
 /* Open on the composer: 24px corners, 18px shoulders, the open shadow
    (the corner radius and the shoulders follow the open spring). */
@@ -675,4 +629,4 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :root[data-transparency="reduce"] .composer-pill,
 :root[data-transparency="reduce"] .chip-row { border-color: #3a3938; }
 :root[data-transparency="reduce"] .chip-x:hover,
-:root[data-transparency="reduce"] .composer-btn:hover:not([aria-disabled="true"]) { background: #2f2e2d; }
+:root[data-transparency="reduce"] :is(.composer-plus, .composer-mic):hover:not([aria-disabled="true"]) { background: #2f2e2d; }

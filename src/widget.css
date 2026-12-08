@@ -54,17 +54,6 @@
   --bubble-system-ink: var(--muted);
   --chat-time-sep-ink: #9a928d;
   --chat-delivered-ink: #9a928d;
-  --composer-bg: var(--surface-2);
-  --composer-border: var(--line);
-  --composer-border-focus: rgba(35, 29, 27, 0.28);
-  --composer-radius: 22px;
-  --composer-min-height: 44px;
-  --composer-max-height: 140px;
-  --composer-placeholder-ink: #9a928d;
-  --composer-icon-ink: var(--muted);
-  --composer-send-bg: var(--ink);
-  --composer-send-ink: var(--surface);
-  --composer-send-disabled-bg: rgba(35, 29, 27, 0.14);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -74,9 +63,6 @@
     --bubble-bot-bg: #2a2a28;
     --chat-time-sep-ink: #7d7874;
     --chat-delivered-ink: #7d7874;
-    --composer-border-focus: rgba(255, 255, 255, 0.24);
-    --composer-placeholder-ink: #7d7874;
-    --composer-send-disabled-bg: rgba(255, 255, 255, 0.12);
   }
 }
 
@@ -691,78 +677,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn-primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 
-/* The composer: one rounded pill that grows with the text — tools on the
-   left (the composer-tools slot), the field, send on the right, all on the
-   bottom line as it grows. The placeholder is its own fixed one-line span,
-   so its typing never wraps or moves the composer. */
+/* The composer: the shared shell (composer.css), tools on the left (the
+   composer-tools slot, e.g. Share screen), the field, send on the right. */
 .composer { padding: 8px 12px 12px; }
-.composer-pill {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  min-height: var(--composer-min-height);
-  padding: 5px 5px 5px 6px;
-  background: var(--composer-bg);
-  border: 1px solid var(--composer-border);
-  border-radius: var(--composer-radius);
-  transition: border-color var(--dur-hover) var(--ease-hover);
-}
-.composer-pill:focus-within { border-color: var(--composer-border-focus); }
-.composer-tools { display: flex; align-items: center; gap: 2px; flex: none; min-height: 32px; color: var(--composer-icon-ink); }
-.composer-tools:empty { display: none; }
-.compose-field { position: relative; flex: 1; min-width: 0; align-self: stretch; display: flex; }
-.composer textarea {
-  flex: 1;
-  display: block;
-  width: 100%;
-  min-height: 32px;
-  max-height: calc(var(--composer-max-height) - 12px);
-  resize: none;
-  border: 0;
-  margin: 0;
-  padding: 6px 4px 6px 8px;
-  background: none;
-  color: var(--chat-ink);
-  font-family: var(--chat-font-family);
-  font-size: var(--chat-font-size);
-  line-height: var(--chat-line-height);
-  outline: none;
-  overflow-y: auto;
-}
-.composer textarea::placeholder { color: transparent; }
-.compose-placeholder {
-  position: absolute;
-  left: 8px;
-  right: 4px;
-  top: 6px;
-  height: var(--chat-line-height);
-  line-height: var(--chat-line-height);
-  font-size: var(--chat-font-size);
-  white-space: nowrap;
-  overflow: hidden;
-  pointer-events: none;
-  color: var(--composer-placeholder-ink);
-  visibility: hidden;
-}
-/* The typed text, shifted left by data-ph-offset while it outgrows the line
-   (typing-placeholder.js); the "…" at rest is part of the text, cut at a
-   word, so no text-overflow and no fade. */
-.compose-placeholder-text { display: inline-block; white-space: pre; will-change: transform; }
-.composer textarea:placeholder-shown + .compose-placeholder { visibility: visible; }
-.btn-send {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--composer-send-bg);
-  color: var(--composer-send-ink);
-  transition: background var(--dur-hover) var(--ease-hover), opacity var(--dur-hover) var(--ease-hover);
-}
-.btn-send:disabled { background: var(--composer-send-disabled-bg); color: var(--chat-muted); cursor: default; }
 
 .error-line { color: var(--failed); font-size: 12px; padding: 0 14px 6px; }
 
@@ -770,23 +687,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
    composer-tools slot), then above the
    composer the attached screenshot, the "Viewing your screen" indicator, or
    a one-line notice (turn it on, permission, a failure). */
-.btn-screen {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  display: grid;
-  place-items: center;
-  transition: background var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover);
-}
-.btn-screen:hover:not(:disabled) { background: var(--composer-send-disabled-bg); color: var(--chat-ink); }
-.btn-screen.is-attached { color: var(--chat-ink); background: var(--composer-send-disabled-bg); }
-.btn-screen:disabled { opacity: 0.4; cursor: default; }
-.btn-screen[hidden] { display: none; }
 .screen-share { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 12px; color: var(--muted); }
 .screen-share[hidden] { display: none; }
 .screen-share img { width: 56px; height: 36px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); flex: none; }
