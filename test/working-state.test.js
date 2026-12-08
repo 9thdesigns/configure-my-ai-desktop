@@ -55,18 +55,40 @@ test('main: the popover gets working when there is one, and no key when not', ()
   assert.equal('working' in C.popoverConversation('manager', null, state), false)
 })
 
-test('renderers: working brings the typing bubble, then the steps, then any "Working on …" line', () => {
+test('renderers: working brings the working row, then the typing bubble under it, then any "Working on …" line', () => {
   const messages = [{ id: 'a', role: 'user', body: 'Plan my week', created_at: new Date().toISOString() }]
   const kinds = (items) => items.filter((i) => i.kind !== 'message' && i.kind !== 'separator').map((i) => i.kind === 'status' ? i.text : i.kind)
   const runningWork = [{ id: '1', title: 'Q3 report' }]
-  assert.deepEqual(kinds(F.threadItems(messages, { working: WORKING, runningWork })), ['Delivered', 'typing', 'steps', 'Working on Q3 report'])
+  assert.deepEqual(kinds(F.threadItems(messages, { working: WORKING, runningWork })), ['Delivered', 'steps', 'typing', 'Working on Q3 report'])
   const steps = F.threadItems(messages, { working: WORKING }).find((i) => i.kind === 'steps')
-  assert.deepEqual([steps.key, steps.steps, steps.model], ['steps', WORKING.steps, 'Model One'])
-  // Without it: exactly today's items, with or without the dots.
+  assert.deepEqual([steps.key, steps.line, steps.steps, steps.model], ['steps', 'Check the calendar', WORKING.steps, 'Model One'], 'ONE line: the step in progress')
+  // Without it: the dots (when they show) still come with the row, "Thinking".
   for (const options of [{}, { typing: true }, { runningWork }, { typing: true, runningWork }]) {
     assert.deepEqual(F.threadItems(messages, { ...options, working: null }), F.threadItems(messages, options))
     assert.deepEqual(F.threadItems(messages, { ...options, working: {} }), F.threadItems(messages, options))
   }
+  const row = F.threadItems(messages, { typing: true }).find((i) => i.kind === 'steps')
+  assert.deepEqual([row.line, row.steps, row.model], ['Thinking', [], null])
+  assert.equal(F.threadItems(messages, {}).some((i) => i.kind === 'steps'), false, 'nothing in flight: no row')
+})
+
+test('renderers: the working line is the current step only — the newest in progress, else the latest done, else "Thinking"; 60 characters at most', () => {
+  assert.equal(F.workingLine(null), 'Thinking')
+  assert.equal(F.workingLine(F.workingView({ label: 'Thinking', steps: [] })), 'Thinking')
+  assert.equal(F.workingLine(F.workingView({ label: 'Searching the web', steps: [{ label: 'Reading a file', state: 'done' }] })), 'Searching the web')
+  assert.equal(F.workingLine(F.workingView({ steps: [{ label: 'Reading a file', state: 'done' }, { label: 'Drafting the file', state: 'pending' }] })), 'Reading a file')
+  assert.equal(F.workingLine(F.workingView({ steps: [{ label: 'A', state: 'active' }, { label: 'B', state: 'active' }] })), 'B')
+  const long = F.workingLine(F.workingView({ steps: [{ label: 'x'.repeat(100), state: 'active' }] }))
+  assert.equal(long.length, F.MAX_LINE)
+  assert.ok(long.endsWith('…'))
+})
+
+test('renderers: the elapsed clock shows after 10s, tabular seconds then minutes', () => {
+  assert.equal(F.elapsedLabel(0), '')
+  assert.equal(F.elapsedLabel(9999), '')
+  assert.equal(F.elapsedLabel(10000), '10s')
+  assert.equal(F.elapsedLabel(65000), '1m 05s')
+  assert.equal(F.elapsedLabel(NaN), '')
 })
 
 test('renderers: workingView caps again and keeps only known states', () => {

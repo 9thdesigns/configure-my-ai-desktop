@@ -38,46 +38,59 @@
   --chat-ink: var(--ink);
   --chat-muted: var(--muted);
   --chat-line: var(--line);
+  /* The bubble (Grok Bot's chat, exact): 15/22 type, 7px 12px padding (a
+     one-line bubble is 36px tall), 18px corners, joined to 6px on the
+     speaker's side only while a run goes on, no tail. 4px apart in a run,
+     16px between runs. Every bubble, rich replies too, at most
+     min(80%, 560px, 100% - 82px) wide. */
+  --bubble-font: 15px;
+  --bubble-leading: 22px;
   --bubble-radius: 18px;
-  --bubble-radius-grouped: 5px;
+  --bubble-join: 6px;
+  --bubble-radius-grouped: var(--bubble-join);
   --bubble-pad-x: 12px;
-  --bubble-pad-y: 8px;
-  --bubble-max-width: 75%;
+  --bubble-pad-y: 7px;
+  --bubble-max: min(80%, 560px, calc(100% - 82px));
+  --bubble-max-width: var(--bubble-max);
   --bubble-gap-same: 4px;
-  --bubble-gap-change: 12px;
-  /* iMessage: the person's bubble blue with white ink, the reply a solid
-     grey (#E5E5EA light, #26262A dark), the tail 8px wide on the last
-     bubble of a run. */
-  --bubble-user-bg: #0071e3;
+  --bubble-gap-change: 16px;
+  /* Fills. The reply a 6% wash of the ink; the person's bubble near-black
+     with white ink (D1: one token, so going back to blue is one line). */
+  --bubble-user-bg: #1c1c1c;
   --bubble-user-ink: #ffffff;
-  --bubble-bot-bg: #e5e5ea;
+  --bubble-bot-bg: #1c1c1c0f;
   --bubble-reply-bg: var(--bubble-bot-bg);
-  --bubble-bot-ink: var(--ink);
+  --bubble-bot-ink: #1c1c1c;
   --bubble-system-ink: var(--muted);
-  --bubble-tail-w: 8px;
+  /* The finish on both: a specular gradient from the top, a half-pixel
+     highlight top and bottom, and a half-pixel hairline all round. */
+  --bubble-spec-reply: #ffffff29;
+  --bubble-spec-user: #ffffff0f;
+  --bubble-hair: #1c1c1c0f;
   --chat-time-sep-ink: #9a928d;
   --chat-delivered-ink: #9a928d;
-  /* The iOS typing bubble (the pen's proportions): three 15px dots 5px
-     apart, 17px in from the sides, 38px tall, breathing .3 -> 1 over .9s,
-     .3s apart. */
-  --typing-dot-size: 15px;
-  --typing-dot-gap: 5px;
-  --typing-pad-x: 17px;
-  --typing-h: 38px;
-  --typing-dot-ink: #aaaaaa;
-  --typing-dur: 0.9s;
-  --typing-step: 0.3s;
-  --typing-lo: 0.3;
+  /* The typing bubble is a reply bubble holding three 6px dots 4px apart,
+     each hopping 2px and brightening .35 -> 1 over 1.4s, -.32s/-.16s/0. */
+  --typing-dot-size: 6px;
+  --typing-dot-gap: 4px;
+  --typing-dot-ink: #1c1c1c8f;
+  --typing-dur: 1.4s;
+  --typing-lo: 0.35;
+  --typing-hop: -2px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bubble-user-bg: #0071e3;
-    --bubble-user-ink: #ffffff;
-    --bubble-bot-bg: #26262a;
+    --bubble-user-bg: #f5f5f52e;
+    --bubble-user-ink: #f5f5f5;
+    --bubble-bot-bg: #f5f5f50a;
+    --bubble-bot-ink: #f5f5f5;
+    --bubble-spec-reply: #ffffff08;
+    --bubble-spec-user: #ffffff03;
+    --bubble-hair: #f5f5f50a;
     --chat-time-sep-ink: #7d7874;
     --chat-delivered-ink: #7d7874;
-    --typing-dot-ink: #8e8e93;
+    --typing-dot-ink: #f5f5f58a;
   }
 }
 
@@ -479,19 +492,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
   line-height: var(--chat-line-height);
 }
 
-/* Bubbles: the sender's side gets the squared-off inner corners while a
-   run continues (chat-format.js groups them), 4–6px apart within a run,
-   12–16px on a change of sender. iMessage's tail hangs off the last bubble
-   of a run (or a lone one): a ::after in the bubble's own fill, cut by a
-   mask, in an 8px margin on the speaker's side — every bubble keeps that
-   margin so a run stays aligned — and that bottom corner goes square. */
+/* Bubbles (Grok Bot's chat): the sender's side gets the joined 6px
+   corners while a run continues (chat-format.js groups them), 4px apart in
+   a run, 16px between runs. No tail. Both sides carry the same finish: a
+   specular gradient from the top over the fill, a half-pixel highlight top
+   and bottom and a half-pixel hairline all round. */
 .message {
   position: relative;
-  max-width: var(--bubble-max-width);
+  max-width: var(--bubble-max, var(--bubble-max-width));
   padding: var(--bubble-pad-y) var(--bubble-pad-x);
   border-radius: var(--bubble-radius);
-  background: var(--bubble-reply-bg, var(--bubble-bot-bg));
+  background-color: var(--bubble-reply-bg, var(--bubble-bot-bg));
+  background-image: linear-gradient(to bottom, var(--bubble-spec-reply), transparent);
+  box-shadow: inset 0 0.5px 0 var(--bubble-spec-reply), inset 0 -0.5px 0 var(--bubble-spec-reply), inset 0 0 0 0.5px var(--bubble-hair);
   color: var(--bubble-bot-ink);
+  font-size: var(--bubble-font);
+  line-height: var(--bubble-leading);
+  font-weight: 400;
+  letter-spacing: 0;
   align-self: flex-start;
   margin-top: var(--bubble-gap-same);
   white-space: pre-wrap;
@@ -500,38 +518,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .message.is-group-start { margin-top: var(--bubble-gap-change); }
 .messages > .message:first-child, .messages > .time-sep:first-child { margin-top: 0; }
-.message.is-assistant { margin-left: var(--bubble-tail-w); }
-.message.is-assistant:not(.is-group-start) { border-top-left-radius: var(--bubble-radius-grouped); }
-.message.is-assistant:not(.is-group-end) { border-bottom-left-radius: var(--bubble-radius-grouped); }
-.message.is-user { align-self: flex-end; margin-right: var(--bubble-tail-w); background: var(--bubble-user-bg); color: var(--bubble-user-ink); }
-.message.is-user:not(.is-group-start) { border-top-right-radius: var(--bubble-radius-grouped); }
-.message.is-user:not(.is-group-end) { border-bottom-right-radius: var(--bubble-radius-grouped); }
-.message.is-user.is-group-end { border-bottom-right-radius: 0; }
-.message.is-assistant.is-group-end { border-bottom-left-radius: 0; }
-.message.is-user.is-group-end::after,
-.message.is-assistant.is-group-end::after,
-.typing::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  width: var(--bubble-tail-w);
-  height: 16px;
-  background: inherit;
+.message.is-assistant:not(.is-group-start) { border-top-left-radius: var(--bubble-join, var(--bubble-radius-grouped)); }
+.message.is-assistant:not(.is-group-end) { border-bottom-left-radius: var(--bubble-join, var(--bubble-radius-grouped)); }
+.message.is-user {
+  align-self: flex-end;
+  background-color: var(--bubble-user-bg);
+  background-image: linear-gradient(to bottom, var(--bubble-spec-user), transparent);
+  color: var(--bubble-user-ink);
 }
-.message.is-user.is-group-end::after {
-  right: calc(-1 * var(--bubble-tail-w));
-  -webkit-mask: radial-gradient(100% 85% at 100% 0, #0000 97%, #000 100%);
-          mask: radial-gradient(100% 85% at 100% 0, #0000 97%, #000 100%);
-}
-.message.is-assistant.is-group-end::after,
-.typing::after {
-  left: calc(-1 * var(--bubble-tail-w));
-  -webkit-mask: radial-gradient(100% 85% at 0 0, #0000 97%, #000 100%);
-          mask: radial-gradient(100% 85% at 0 0, #0000 97%, #000 100%);
-}
+.message.is-user:not(.is-group-start) { border-top-right-radius: var(--bubble-join, var(--bubble-radius-grouped)); }
+.message.is-user:not(.is-group-end) { border-bottom-right-radius: var(--bubble-join, var(--bubble-radius-grouped)); }
+/* One or two characters: a round 36px bubble, centred. Emoji alone: no
+   bubble, 32/38. */
+.message.is-short { min-width: 36px; text-align: center; }
+.message.is-emoji { background: none; box-shadow: none; padding: 0; font-size: 32px; line-height: 38px; }
 .message.is-system {
   align-self: center;
   background: none;
+  box-shadow: none;
   color: var(--bubble-system-ink);
   font-size: var(--chat-meta-size);
   line-height: 16px;
@@ -544,7 +548,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* "Today 7:53 PM" between runs more than 15 minutes apart. */
 .time-sep {
   align-self: center;
-  margin: var(--bubble-gap-change) 0 calc(var(--bubble-gap-change) - var(--bubble-gap-same));
+  margin: 14px 0 8px;
   color: var(--chat-time-sep-ink);
   font-size: var(--chat-meta-size);
   line-height: 16px;
@@ -558,7 +562,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .delivery {
   align-self: flex-end;
   margin-top: 3px;
-  margin-right: var(--bubble-tail-w);
   padding: 0 4px;
   color: var(--chat-delivered-ink);
   font-size: var(--chat-meta-size);
@@ -570,9 +573,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
    bubble when there is one. */
 .delivery.is-working {
   align-self: flex-start;
-  margin-left: var(--bubble-tail-w);
   margin-right: 0;
-  max-width: calc(100% - var(--bubble-tail-w));
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -594,25 +596,32 @@ button { font: inherit; color: inherit; cursor: pointer; }
   to { opacity: 1; transform: none; filter: none; }
 }
 
-/* The bot is typing (or a reply is on its way): iOS's typing bubble, a
-   lone reply-side bubble with its tail, holding three 15px dots 5px apart
-   that breathe from .3 to full and back, .3s apart. The generic word
-   ("Replying", "Typing") is its aria-label only. */
+/* The bot is typing (or a reply is on its way): the typing bubble IS a
+   reply bubble (the same fill and finish, 7px 12px, so 36px tall and about
+   50px wide, no tail) holding three 6px dots 4px apart that hop 2px and
+   brighten from .35 to full over 1.4s, -.32s / -.16s / 0 apart. Reduced
+   motion: opacity only, .35 <-> 1 over 1.6s. The generic word ("Replying",
+   "Typing") is its aria-label only. */
 .typing {
+  flex: none;
   position: relative;
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: var(--typing-dot-gap);
   box-sizing: border-box;
-  min-height: var(--typing-h);
-  margin-top: var(--bubble-gap-change);
-  margin-left: var(--bubble-tail-w);
-  padding: 0 var(--typing-pad-x);
-  border-radius: var(--bubble-radius) var(--bubble-radius) var(--bubble-radius) 0;
-  background: var(--bubble-reply-bg, var(--bubble-bot-bg));
+  margin-top: var(--bubble-gap-same);
+  padding: var(--bubble-pad-y) var(--bubble-pad-x);
+  border-radius: var(--bubble-radius);
+  background-color: var(--bubble-reply-bg, var(--bubble-bot-bg));
+  background-image: linear-gradient(to bottom, var(--bubble-spec-reply), transparent);
+  box-shadow: inset 0 0.5px 0 var(--bubble-spec-reply), inset 0 -0.5px 0 var(--bubble-spec-reply), inset 0 0 0 0.5px var(--bubble-hair);
   animation: typing-in var(--dur-message-in) var(--ease-entrance);
 }
+/* A dot is 6px in a 22px line: the bubble keeps a bubble's height. */
+.typing::before { content: ""; height: var(--bubble-leading); width: 0; margin-right: calc(-1 * var(--typing-dot-gap)); }
+.messages > .typing:first-child { margin-top: 0; }
+.message + .typing, .delivery + .typing { margin-top: var(--bubble-gap-change); }
 .typing i {
   flex: 0 0 auto;
   width: var(--typing-dot-size);
@@ -620,13 +629,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border-radius: 50%;
   background: var(--typing-dot-ink);
   opacity: var(--typing-lo);
-  animation: typing-dot var(--typing-dur) ease-in-out infinite;
+  animation: typing-hop var(--typing-dur) ease-in-out infinite both;
+  animation-delay: -0.32s;
 }
-.typing i:nth-child(2) { animation-delay: var(--typing-step); }
-.typing i:nth-child(3) { animation-delay: calc(2 * var(--typing-step)); }
-@keyframes typing-dot {
-  0%, 100% { opacity: var(--typing-lo); transform: scale(0.9); }
-  50% { opacity: 1; transform: scale(1); }
+.typing i:nth-child(2) { animation-delay: -0.16s; }
+.typing i:nth-child(3) { animation-delay: 0s; }
+@keyframes typing-hop {
+  0%, 60%, 100% { opacity: var(--typing-lo); transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(var(--typing-hop)); }
+}
+@keyframes typing-fade {
+  0%, 100% { opacity: var(--typing-lo); }
+  50% { opacity: 1; }
 }
 @keyframes typing-in {
   from { opacity: 0; }
@@ -634,34 +648,71 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) {
   .typing { animation: none; }
-  .typing i { animation: none; opacity: 0.6; transform: none; }
+  .typing i { animation: typing-fade 1.6s ease-in-out infinite both; animation-delay: 0s; transform: none; }
+  .typing i:nth-child(2) { animation-delay: -1.07s; }
+  .typing i:nth-child(3) { animation-delay: -0.53s; }
 }
 
-/* The turn in flight under the typing bubble (chat-format.js stepNodes):
-   its steps in order, a dot each (filled: done; blue, breathing: in
-   progress; ring: not started), and the model as a caption. Small, on the
-   bot's side, one line per step, cut short; a long list stops at 8 steps. */
-.working-steps {
-  align-self: flex-start;
-  max-width: calc(var(--bubble-max-width) - var(--bubble-tail-w));
-  margin: 4px 0 0 var(--bubble-tail-w);
-  padding: 0 4px;
-  color: var(--chat-delivered-ink);
-  font-size: var(--chat-meta-size);
-  line-height: 16px;
+/* The working row while a turn runs (chat-format.js threadItems' `steps`),
+   with no bubble around it: the bot's face (28px, popping in), ONE status
+   line — the current step only, 15/22, shimmering, cut short — then the
+   time since it began (tertiary, tabular, after 10s) and the model as a
+   tertiary caption after it. The typing bubble sits directly under it. A
+   new step re-keys the line: it rises 4px in over .18s, the old one gone. */
+.working-row {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  min-width: 0;
+  margin-top: var(--bubble-gap-change);
+  color: var(--bubble-bot-ink);
+  font-size: var(--bubble-font);
+  line-height: var(--bubble-leading);
+  transform-origin: 0 50%;
+  animation: working-row-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.working-step-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.working-step { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.working-step-dot { flex: none; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; opacity: 0.7; }
-.working-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.working-step.is-done .working-step-dot { background: currentColor; border-color: transparent; }
-.working-step.is-active { color: var(--chat-ink); }
-.working-step.is-active .working-step-dot { background: var(--bubble-user-bg); border-color: transparent; opacity: 1; animation: working-step-pulse 1.6s ease-in-out infinite; }
-.working-step.is-pending .working-step-label { opacity: 0.7; }
-.working-model { margin: 2px 0 0; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@keyframes working-step-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.messages > .working-row:first-child { margin-top: 0; }
+.working-row .avatar {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  --cfa-size: 28px;
+  font-size: 11px;
+  animation: working-avatar-in 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.working-line {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  background: linear-gradient(90deg, currentColor 0%, currentColor 40%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 60%, currentColor 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+          background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: working-line-in 0.18s cubic-bezier(0.22, 1, 0.36, 1), working-shimmer 2.2s linear infinite;
+}
+.working-elapsed, .working-model {
+  flex: none;
+  color: var(--chat-delivered-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.working-elapsed[hidden] { display: none; }
+.working-model { flex: 0 1 auto; min-width: 0; max-width: 35%; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.working-row + .typing { margin-top: var(--bubble-gap-same); }
+@keyframes working-row-in { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes working-avatar-in { from { transform: scale(0.6); } to { transform: none; } }
+@keyframes working-line-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes working-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .working-step.is-active .working-step-dot { animation: none; }
+  .working-row, .working-row .avatar { animation: none; }
+  .working-line { animation: none; -webkit-text-fill-color: currentColor; background: none; }
 }
 
 /* The finished-work shelf: pills beside the dock, 18px from it (the window
@@ -925,6 +976,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+/* The one loop kept under reduced motion: the typing dots fade (opacity
+   only, no hop) — the spec's reduced variant, so a reply on its way still
+   reads as alive. */
+@media (prefers-reduced-motion: reduce) {
+  .typing i { animation: typing-fade 1.6s ease-in-out infinite both !important; transform: none; }
+  .typing i:nth-child(1) { animation-delay: 0s !important; }
+  .typing i:nth-child(2) { animation-delay: -1.07s !important; }
+  .typing i:nth-child(3) { animation-delay: -0.53s !important; }
 }
 
 /* Hide when not in use (widget-view.js, auto-hide.js): the dock tucks 90px
