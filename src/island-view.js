@@ -836,7 +836,9 @@
   composeEls.tasks.addEventListener('click', () => setTasksOpen(!tasksOpen))
 
   function typingDots () {
+    // iOS's typing bubble; the words are its label only.
     const node = el('span', 'compose-typing')
+    node.setAttribute('role', 'status')
     node.setAttribute('aria-label', 'The Manager is replying')
     node.append(el('span'), el('span'), el('span'))
     return node

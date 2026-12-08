@@ -64,11 +64,13 @@ test('keys are stable: the same thread gives the same keys', () => {
   assert.deepEqual(a, ['sep:a', 'a', 'b'])
 })
 
-test('"Working on …" while work runs, and "Replying…" until the next assistant message', () => {
+test('"Working on …" while work runs, and the typing bubble until the next assistant message', () => {
   const t0 = at(2026, 11, 28, 19, 0)
   const asked = [m('a', 'assistant', t0), m('b', 'user', t0 + 1000)]
-  const tail = (messages, options) => shape(threadItems(messages, { now: NOW, ...options })).filter((row) => row.startsWith('>'))
-  assert.deepEqual(tail(asked, { runningWork: [{ id: '1', title: 'Q3 report' }], replyingAfter: 'b' }), ['> Delivered', '> Working on Q3 report', '> Replying…'])
+  const tail = (messages, options) => threadItems(messages, { now: NOW, ...options }).filter((i) => i.kind !== 'message' && i.kind !== 'separator').map((i) => i.kind === 'typing' ? `... ${i.label}` : `> ${i.text}`)
+  assert.deepEqual(tail(asked, { runningWork: [{ id: '1', title: 'Q3 report' }], replyingAfter: 'b' }), ['> Delivered', '... Replying', '> Working on Q3 report'], 'the dots bubble, then what is running as a caption under it')
+  assert.deepEqual(tail(asked, { typing: true }), ['> Delivered', '... Typing'], 'a bot at work on an answer: the same bubble')
+  assert.ok(!threadItems(asked, { now: NOW, replyingAfter: 'b' }).some((i) => /Replying…/.test(i.text || '')), 'no visible "Replying…" line')
   assert.deepEqual(tail(asked, { runningWork: [{ id: '1', title: 'Q3 report' }, { id: '2', title: 'Deck' }] }), ['> Delivered', '> Working on 2 things'])
   assert.deepEqual(tail([...asked, m('c', 'assistant', t0 + 2000)], { runningWork: [], replyingAfter: 'b' }), [], 'the reply came and nothing runs: both lines are gone')
 })

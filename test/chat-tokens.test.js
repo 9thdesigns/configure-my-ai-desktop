@@ -66,6 +66,12 @@ test('a sheet without a known token, unbalanced, empty or too big is refused', (
   assert.match(sanitizeChatTokens(':root { --bubble-radius: 20px; --new-token: 3px; }'), /--new-token: 3px/)
 })
 
+test('the iMessage bubble and iOS typing tokens are in the feed', () => {
+  for (const name of ['--bubble-tail-w', '--bubble-reply-bg', '--typing-dot-size', '--typing-dot-gap', '--typing-pad-x', '--typing-h', '--typing-dot-ink', '--typing-dur', '--typing-step', '--typing-lo']) assert.ok(TOKENS.includes(name), name)
+  const css = sanitizeChatTokens(':root { --typing-dot-size: 15px; --typing-dur: .9s; --bubble-reply-bg: #e5e5ea; }')
+  assert.match(css, /--typing-dot-size: 15px; --typing-dur: \.9s; --bubble-reply-bg: #e5e5ea;/)
+})
+
 test('every token the widget reads is set in widget.css or composer.css (the bundled fallback)', () => {
   const css = ['widget.css', 'composer.css'].map((f) => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')).join('\n')
   for (const name of TOKENS) assert.match(css, new RegExp(`${name}:`), name)

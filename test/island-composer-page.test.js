@@ -200,6 +200,19 @@ pageTest('Enter sends; the dots while the reply comes; a reply that arrives whol
   await page.evaluate((c) => window.__cma.composer({ ...c, sent: { body: 'Show me the plan' }, awaiting: true }), COMPOSER)
   assert.equal(await page.locator('.compose-typing').count(), 1)
   assert.equal(await page.locator('.compose-line.is-sent').textContent(), 'Show me the plan')
+  // iMessage: yours blue with white ink and a tail; the dots are iOS's typing
+  // bubble, a received bubble with its tail, labelled, with no word shown.
+  assert.equal(await cs(page, '.compose-line.is-sent', 'backgroundColor'), 'rgb(0, 113, 227)')
+  assert.equal(await cs(page, '.compose-line.is-sent', 'color'), 'rgb(255, 255, 255)')
+  assert.equal(await page.locator('.compose-line.is-sent').evaluate((el) => getComputedStyle(el, '::after').content), '""', 'the tail')
+  const typing = page.locator('.compose-typing')
+  assert.equal(await typing.getAttribute('role'), 'status')
+  assert.equal(await typing.getAttribute('aria-label'), 'The Manager is replying')
+  assert.equal(await typing.locator('span').count(), 3)
+  assert.equal((await typing.textContent()).trim(), '')
+  assert.equal(await cs(page, '.compose-typing', 'backgroundColor'), 'rgb(38, 38, 42)')
+  assert.equal(await cs(page, '.compose-typing span', 'width'), '15px')
+  assert.equal(Math.round((await box(page, '.compose-typing')).height), 38)
   const reply = 'Here is the plan: ship Tuesday, announce Wednesday, review Friday.'
   await page.evaluate(({ c, reply }) => window.__cma.composer({ ...c, sent: { body: 'Show me the plan' }, awaiting: false, reply: { id: 'r1', body: reply } }), { c: COMPOSER, reply })
   await page.clock.runFor(200)
@@ -208,6 +221,8 @@ pageTest('Enter sends; the dots while the reply comes; a reply that arrives whol
   assert.ok(reply.startsWith(part))
   await page.clock.runFor(2000)
   assert.equal(await page.locator('.compose-line.is-reply').textContent(), reply)
+  assert.equal(await cs(page, '.compose-line.is-reply', 'backgroundColor'), 'rgb(38, 38, 42)', "the Manager's reply in the received bubble")
+  assert.equal(await cs(page, '.compose-line.is-reply', 'alignSelf'), 'flex-start')
   // The same reply again does not start over.
   await page.evaluate(({ c, reply }) => window.__cma.composer({ ...c, sent: { body: 'Show me the plan' }, reply: { id: 'r1', body: reply } }), { c: COMPOSER, reply })
   assert.equal(await page.locator('.compose-line.is-reply').textContent(), reply)

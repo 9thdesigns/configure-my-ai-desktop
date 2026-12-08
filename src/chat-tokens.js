@@ -35,6 +35,11 @@ const TOKENS = Object.freeze([
   '--bubble-radius', '--bubble-radius-grouped', '--bubble-pad-x', '--bubble-pad-y', '--bubble-max-width',
   '--bubble-gap-same', '--bubble-gap-change',
   '--bubble-user-bg', '--bubble-user-ink', '--bubble-bot-bg', '--bubble-bot-ink', '--bubble-system-ink',
+  // iMessage: the tail's width and the received bubble's fill by the name
+  // the other platforms use; the iOS typing bubble.
+  '--bubble-tail-w', '--bubble-reply-bg',
+  '--typing-dot-size', '--typing-dot-gap', '--typing-pad-x', '--typing-h', '--typing-dot-ink',
+  '--typing-dur', '--typing-step', '--typing-lo',
   '--chat-time-sep-ink', '--chat-delivered-ink',
   '--composer-bg', '--composer-border', '--composer-border-focus', '--composer-radius',
   '--composer-min-height', '--composer-field-max', '--composer-placeholder-ink', '--composer-icon-ink',
