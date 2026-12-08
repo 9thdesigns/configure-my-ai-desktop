@@ -107,6 +107,25 @@ function sentIn (conversation, body) {
   return { id: null, body: String(body || '').trim() }
 }
 
+// The session went on somewhere else (the dock, the app) after what the island
+// sent: a user message follows it. The sent message and its reply are then
+// just history.
+function movedOn (sent, conversation) {
+  const messages = messagesOf(conversation)
+  const at = sentIndex(sent, messages)
+  return at >= 0 && messages.slice(at + 1).some((m) => m && m.role === 'user')
+}
+
+// A message sent from somewhere else that the Manager has not answered yet:
+// the conversation's last message, a user's, and not one `previous` had.
+// { id, body }, for the island to follow its reply as its own; else null.
+function sentElsewhere (previous, conversation) {
+  const last = messagesOf(conversation).at(-1)
+  if (!previous || !last || last.role !== 'user' || !last.id || typeof last.body !== 'string' || !last.body.trim()) return null
+  if (messagesOf(previous).some((m) => m && m.id === last.id)) return null
+  return { id: last.id, body: last.body.trim() }
+}
+
 // The reply as it streams in (reply-stream.js): { id, body, streaming }. While
 // there is one it IS the reply — the same id the whole way, so the page keeps
 // one line and grows it, and the refetched conversation (whose id for the same
@@ -155,5 +174,7 @@ module.exports = {
   sessionMessages,
   replyTo,
   sentIn,
+  movedOn,
+  sentElsewhere,
   composerView,
 }

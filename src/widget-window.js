@@ -98,7 +98,14 @@ const THREAD_HEIGHT = 560
 const THREAD_WINDOW_WIDTH = RECENTS_SHADOW + THREAD_WIDTH + RECENTS_GAP + DOCK_BODY_WIDTH
 const MAX_RECTS = 16
 const POINTER_POLL_MS = 33
+// The open chat's poll. The cable pings on every message (widget-cable.js),
+// so while it is up the poll is only a backstop; while it is down the poll is
+// all there is, and runs twice as often.
 const CONVERSATION_POLL_MS = 5000
+const CONVERSATION_FALLBACK_POLL_MS = 2500
+// A ping (or a send from the island): refetch the open chat this long after
+// the last one of a burst.
+const CONVERSATION_REFRESH_MS = 200
 const PARTITION = 'cma-widget'
 
 // The BrowserWindow options: a transparent panel that never activates the
@@ -389,7 +396,7 @@ const DRAG_TICK_MS = 16
 const TRIM_DELAY_MS = 700
 const CLOSE_MS = 320
 
-function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
+function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, cableLive = () => false, onSent = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
   const { BrowserWindow, screen, session } = electron
 
   let ambient = null // ambient.js: the screen locked / asleep, reduced transparency
@@ -448,6 +455,15 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
   let drag = null
   let pointerTimer = null
   let conversationTimer = null
+  // The open chat's fetches: the newest one asked for (an older answer is
+  // dropped), how many are out, and whether a ping came in meanwhile.
+  let conversationSeq = 0
+  let conversationLoads = 0
+  let conversationAgain = false
+  let refreshTimer = null
+  let pollSkipped = false
+  // The conversation the open chat shows (its id), once the server has said.
+  let openChatId = null
 
   // Nothing in the widget's own session may ask for anything.
   const widgetSession = session.fromPartition(PARTITION)
@@ -744,8 +760,18 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     if (!openBotId) return
     const botId = openBotId
     const pin = pinned
+    const seq = ++conversationSeq
+    conversationLoads++
     const conversation = await feed.conversation(botId, pinnedFor(botId)).catch(() => null)
-    if (botId !== openBotId || pin !== pinned) return
+    conversationLoads--
+    // A ping came while this was out: once more, for what it missed.
+    if (conversationAgain && !conversationLoads) {
+      conversationAgain = false
+      refreshConversation()
+    }
+    // A newer fetch (or a send) has started since: this answer is stale.
+    if (seq !== conversationSeq || botId !== openBotId || pin !== pinned) return
+    if (conversation && conversation.conversation_id) openChatId = conversation.conversation_id
     // Pinned, but the server answered with another conversation: an older
     // server that ignores conversation_id. Open the row in the app instead.
     if (pin && conversation && conversation.conversation_id && conversation.conversation_id !== pin.id) {
@@ -754,6 +780,36 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
       return
     }
     send('cma-widget:conversation', await popoverFor(botId, conversation))
+  }
+
+  const chatOpen = () => alive() && expanded && Boolean(openBotId) && (mode === 'chat' || mode === 'thread')
+
+  // The poll: every tick while the cable is down, every other one while it
+  // is up. Never a second fetch beside one that is out.
+  function pollConversation () {
+    if (cableLive() && !pollSkipped) { pollSkipped = true; return }
+    pollSkipped = false
+    if (!conversationLoads) loadConversation()
+  }
+
+  // The cable's ping, or a send from the island (main.js): refetch the open
+  // chat, once for a burst, one fetch at a time. A ping that names a
+  // conversation is for that one: another one open here is left alone. Only
+  // while this chat's id is not known yet does the seat decide.
+  function refreshConversation (ping) {
+    if (!chatOpen()) return false
+    const chatId = validId(ping?.chatId)
+    const botId = validId(ping?.botId)
+    const sameBot = Boolean(botId) && botId === openBotId
+    if (chatId && openChatId) { if (chatId !== openChatId) return false } else if (botId && !sameBot) return false
+    clearTimeout(refreshTimer)
+    refreshTimer = unref(setTimeout(() => {
+      refreshTimer = null
+      if (!chatOpen()) return
+      if (conversationLoads) conversationAgain = true
+      else loadConversation()
+    }, CONVERSATION_REFRESH_MS))
+    return true
   }
 
   // fromCard: a row (or "New chat") of the open card — the card grows into
@@ -766,6 +822,7 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     pinned = pin
     steppingBack = false
     openBotId = botId
+    openChatId = pin ? pin.id : null
     mode = fromCard ? 'thread' : 'chat'
     expanded = true
     closing = false
@@ -774,7 +831,8 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     win.focus()
     loadConversation()
     clearInterval(conversationTimer)
-    conversationTimer = unref(setInterval(loadConversation, CONVERSATION_POLL_MS))
+    pollSkipped = false
+    conversationTimer = unref(setInterval(pollConversation, CONVERSATION_FALLBACK_POLL_MS))
   }
 
   // --- The recents card: a seat's last chats, budding out of the seat. The
@@ -1205,7 +1263,13 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     }
     ipcMain.handle('cma-widget:send', async (event, input) => {
       if (!fromWidget(event)) return null
+      // A fetch that overlaps the send may not have the message: its answer
+      // is dropped (conversationSeq), before the send and after.
+      conversationSeq++
       const { conversation, screen, failed } = await sendWithScreen(input).catch(() => ({}))
+      conversationSeq++
+      // The server has it: the island's Manager thread refetches (main.js).
+      if (conversation && !failed) { try { onSent({ bot_id: conversation.bot_id }) } catch {} }
       const shown = screen ? { status: screen.status, message: screen.message, settingsUrl: screen.settingsUrl } : null
       if (failed) return { failed: true, screen: shown }
       if (!conversation) return null
@@ -1257,7 +1321,10 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     isWidgetWindow: (w) => Boolean(w && w === win),
     // The cable's "threads" ping (widget-cable.js): refetch the open card.
     refreshThreads: () => refreshThreads(),
+    // Any cable ping, or a send from the island: refetch the open chat.
+    refreshConversation: (ping) => refreshConversation(ping),
     destroy () {
+      clearTimeout(refreshTimer)
       offStore()
       offPrefs()
       screen.removeListener('display-metrics-changed', onDisplays)
@@ -1310,5 +1377,8 @@ module.exports = {
   validDrag,
   widgetView,
   loadOffset,
+  CONVERSATION_POLL_MS,
+  CONVERSATION_FALLBACK_POLL_MS,
+  CONVERSATION_REFRESH_MS,
   createWidgetController,
 }

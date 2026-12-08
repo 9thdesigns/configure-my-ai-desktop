@@ -711,13 +711,23 @@ async function switchWorkspace (id) {
   return ok
 }
 
+// A chat may have moved — a cable ping (any reason; it may name the chat), or
+// a message sent from the dock or the island: the chat open in the dock and
+// the island's Manager thread refetch, each only if it is open (and each
+// debounced, one fetch at a time). The main window is never touched: the web
+// app keeps its own page up to date.
+function refreshOpenChats (ping, { except = null } = {}) {
+  if (except !== 'widget') widget?.refreshConversation?.(ping)
+  if (except !== 'island') island?.refreshComposer?.(ping)
+}
+
 function startWidgetFeedAndTray () {
   if (!prefs) prefs = createPrefs({ file: path.join(app.getPath('userData'), 'prefs.json') })
   widgetStore = createWidgetStore()
   // Push: the server pings the widget's signed stream over ActionCable and
   // the feed refetches (src/widget-cable.js); the feed's poll is the fallback.
   cable = typeof WebSocket === 'function'
-    ? createCable({ WebSocketImpl: WebSocket, getCookieHeader: electronCookieHeader, onRefetch: () => widgetFeed.refresh().catch(() => {}), onThreads: () => widget?.refreshThreads?.() })
+    ? createCable({ WebSocketImpl: WebSocket, getCookieHeader: electronCookieHeader, onRefetch: () => widgetFeed.refresh().catch(() => {}), onThreads: () => widget?.refreshThreads?.(), onChat: (ping) => refreshOpenChats(ping) })
     : null
   widgetFeed = createWidgetFeed({ store: widgetStore, request: electronRequest, stream: electronStream, onStream: (name) => cable?.setStream(name) })
   widgetFeed.start()
@@ -839,6 +849,10 @@ function startWidgetFeedAndTray () {
     onResponseArrived: (arrival) => island?.responseArrived(arrival),
     // The chat open in the widget: its face joins the island's active row.
     onOpenChange: (botId) => island?.setOpenBot(botId),
+    // The open chat's poll backs off while the cable is up (it pings).
+    cableLive: () => cable?.state() === 'live',
+    // A message went from the dock: the island's Manager thread follows.
+    onSent: (sentTo) => refreshOpenChats({ botId: sentTo?.bot_id }, { except: 'widget' }),
     haptics,
   })
   widget.registerIpc(ipcMain)
@@ -870,6 +884,8 @@ function startWidgetFeedAndTray () {
     showInFolder: (file) => shell.showItemInFolder(file),
     openScreenSettings: () => openScreenSettings(),
     localTools: () => Boolean(localAccess?.isEnabled()),
+    // A message went from the island: the dock's open chat follows.
+    onSent: (sentTo) => refreshOpenChats({ botId: sentTo?.bot_id }, { except: 'island' }),
     haptics,
     devOverrides: !app.isPackaged,
   })

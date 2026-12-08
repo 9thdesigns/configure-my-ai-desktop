@@ -317,6 +317,9 @@ const HOVER_LEAVE_MS = 100 // and goes this long after the pointer leaves
 // Closing, the page takes the content out (280ms) and then the shell
 // (~260ms); the window keeps its open size until then and is trimmed after.
 const CLOSE_TRIM_MS = 600
+// A cable ping (or a send from the dock): the open composer's Manager thread
+// refetches this long after the last one of a burst.
+const MANAGER_REFRESH_MS = 200
 const DISPLAY_SETTLE_MS = 300
 const MAX_MISSED_MOVES = 3
 const POINTER_POLL_MS = 33
@@ -346,7 +349,7 @@ const sameBounds = (a, b) => Boolean(a && b) && a.x === b.x && a.y === b.y && a.
 //   statFile(p)   — { isFile, size } or null
 //   showInFolder(p), openScreenSettings()
 //   localTools()  — "Allow Bots to Ask to Use This Computer" is on
-function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
+function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
   const { BrowserWindow, screen, session, globalShortcut } = electron
 
   // --- Shared across every display's island ---------------------------------------
@@ -388,6 +391,14 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   let composeError = null
   let replyTimer = null
   let replyDeadline = 0
+  // Refetches of the Manager thread: the newest one asked for (an older
+  // answer is dropped), a send on its way, and the refresh a ping asks for
+  // (one fetch at a time, once for a burst).
+  let managerSeq = 0
+  let managerSending = 0
+  let refreshTimer = null
+  let refreshing = false
+  let refreshAgain = false
 
   // The reply as it streams in (reply-stream.js): { id, body, streaming }.
   let liveReply = null
@@ -982,10 +993,88 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   async function loadManager () {
     // After "New session" there is nothing to load until the next send.
     if (managerFresh) { pushComposer(); return null }
+    const seq = ++managerSeq
     const next = await fetchManager()
-    if (next && !managerFresh) managerConversation = next
+    if (next && !managerFresh && seq === managerSeq) managerConversation = next
     pushComposer()
     return next
+  }
+
+  // A cable ping, or a send from the dock (main.js): the open composer's
+  // Manager thread refetches — once for a burst, one fetch at a time. A ping
+  // that names another conversation (another member's Manager thread, a
+  // bot's session) is not for the island; only while this thread's id is not
+  // known yet does the seat decide.
+  function refreshComposer (ping) {
+    if (!composingSurface() || managerFresh) return false
+    const chatId = validId(ping?.chatId)
+    const botId = validId(ping?.botId)
+    const manager = Boolean(botId) && (botId === composer.MANAGER_ID || botId === store.get()?.manager?.id)
+    const open = managerConversation?.conversation_id
+    if (chatId && open) { if (chatId !== open) return false } else if (botId && !manager) return false
+    clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(refreshManager, MANAGER_REFRESH_MS)
+    refreshTimer.unref?.()
+    return true
+  }
+
+  async function refreshManager () {
+    refreshTimer = null
+    // The island's own send brings its conversation back with it.
+    if (!composingSurface() || managerFresh || managerSending) return
+    // A reply on its way has its own stream, or its own poll: only the poll
+    // is hurried along.
+    if (awaiting) {
+      if (replyTimer) pollReply()
+      return
+    }
+    if (refreshing) { refreshAgain = true; return }
+    refreshing = true
+    const seq = ++managerSeq
+    const next = await fetchManager()
+    refreshing = false
+    if (refreshAgain) {
+      refreshAgain = false
+      refreshComposer()
+    }
+    if (!next || seq !== managerSeq || managerFresh || managerSending || awaiting || !composingSurface()) return
+    const previous = managerConversation
+    managerConversation = next
+    // The session went on elsewhere: what the island sent is history now.
+    if (sent && composer.movedOn(sent, next)) {
+      sent = null
+      liveReply = null
+      composeError = null
+    }
+    // Sent from the dock or the app and not answered yet: its reply is
+    // followed here as the island's own would be.
+    const elsewhere = sent ? null : composer.sentElsewhere(previous, next)
+    if (elsewhere) {
+      sent = elsewhere
+      liveReply = null
+      composeError = null
+      awaiting = true
+      replyDeadline = Date.now() + composer.REPLY_TIMEOUT_MS
+      if (!replyStream.start({ botId: composer.MANAGER_ID, conversationId: next.conversation_id })) startReplyPoll({ keepDeadline: true })
+    }
+    pushComposer()
+  }
+
+  // A send from the composer. A refetch that overlaps it may not have the
+  // message, so its answer is dropped (managerSeq), and the dock's open chat
+  // hears of it once the server has it (main.js).
+  async function sendFromComposer (s, text) {
+    managerSending++
+    managerSeq++
+    let ok = false
+    try {
+      ok = await sendToManager(s, text)
+    } finally {
+      managerSending--
+      managerSeq++
+    }
+    if (ok) { try { onSent({ bot_id: composer.MANAGER_ID }) } catch {} }
+    return ok
   }
 
   // "New session": drop what the island shows and start the next send in a
@@ -1161,7 +1250,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     }
     attachedShot = { preview: result.preview, width: result.width, height: result.height, source: source === 'window' ? 'window' : 'display' }
     pushComposer()
-    if (sendNow) await sendToManager(s, '')
+    if (sendNow) await sendFromComposer(s, '')
   }
 
   async function attachFile (s) {
@@ -1335,7 +1424,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     on('cma-island:compose', (s) => openComposerOn(s))
 
     // Enter in the composer: to the Manager (true when the server took it).
-    handle('cma-island:send', (s, text) => sendToManager(s, text))
+    handle('cma-island:send', (s, text) => sendFromComposer(s, text))
 
     // "New session" under the chat: the next send starts a new Manager thread.
     on('cma-island:reset', (s) => { if (s.isComposing()) resetManager() })
@@ -1485,6 +1574,9 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       if (next) dismissMessage(next)
       else sync()
     },
+    // Any cable ping, or a send from the dock: refetch the open composer's
+    // Manager thread.
+    refreshComposer: (ping) => refreshComposer(ping),
     setAmbient (state) {
       ambient = validAmbient(state)
       if (ambient) everySurface((s) => s.send('cma-island:ambient', ambient))
@@ -1495,6 +1587,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     shortcutUnavailable: () => shortcutTaken,
     destroy () {
       stopReplyPoll()
+      clearTimeout(refreshTimer)
       replyStream.stop()
       if (registeredShortcut && globalShortcut) {
         try { globalShortcut.unregister(registeredShortcut) } catch {}
@@ -1537,6 +1630,7 @@ module.exports = {
   HOVER_PREVIEW_MS,
   HOVER_LEAVE_MS,
   CLOSE_TRIM_MS,
+  MANAGER_REFRESH_MS,
   islandBot,
   islandView,
   withScreenIndicator,
