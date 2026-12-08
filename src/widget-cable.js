@@ -22,20 +22,19 @@
 // socket is down.
 //
 // Every ping, whatever its reason (or none: an older server), also says a
-// chat may have moved: onChat({ reason, chatId, botId, userId, messageId,
-// role }) lets main refetch the chat that is open in the dock and the island
-// (main.js). A ping about one message (reason "threads", as before) names it:
+// chat may have moved: onChat({ reason, chatId, botId, role }) lets main
+// refetch the chat that is open in the dock and the island (main.js). A ping
+// about one message (reason "threads", as before) may name its conversation:
 //
 //   <meta name="desktop_widget" content="refresh" data-reason="threads"
-//     data-workspace-id="…" data-seat="manager|<bot id>"
-//     data-conversation-id="…" data-message-id="…" data-role="user|assistant"
-//     data-user-id="<the conversation owner's user id>">
+//     data-seat="manager|<bot id>" data-conversation-id="…"
+//     data-role="user|assistant">
 //
 // data-seat and data-conversation-id are the ids of /desktop/widget/bots/
-// :id/messages?conversation_id=. With them a surface showing another chat
-// stays quiet; the stream is workspace-wide, so data-user-id tells another
-// member's Manager thread from one's own (forAnotherMember). A ping without
-// them (an older server) is for an unknown chat: every open surface refetches.
+// :id/messages?conversation_id=. The stream is the workspace's, so the match
+// is on the conversation: a surface showing another one stays quiet. A ping
+// without them (an older server, a private conversation) is for an unknown
+// chat: every open surface refetches.
 //
 // The socket runs in the main process with the default session's cookies
 // (ActionCable authenticates the connection from them) and our own Origin;
@@ -75,10 +74,9 @@ function subscribeCommand (streamName) {
 // and the data-reason inside it when there is one.
 const WIDGET_PING = /\btargets?=["'][^"']*\bdesktop_widget\b[^>]*>(?:[\s\S]*?\bdata-reason=["']([a-z_]{1,32})["'])?/
 
-// The message a ping names, when it names one: { chatId, botId, userId,
-// messageId, role }, each an id (role: user | assistant) or null. Read only
-// from the element aimed at desktop_widget; anything that is not an id is
-// no id.
+// The conversation a ping names, when it names one: { chatId, botId, role },
+// each an id (role: user | assistant) or null. Read only from the element
+// aimed at desktop_widget; anything that is not an id is no id.
 const PING_ID = /^[A-Za-z0-9_-]{1,64}$/
 const PING_ROLES = ['user', 'assistant']
 const pingAttr = (text, name) => {
@@ -91,18 +89,9 @@ function chatOf (message, at = 0) {
   const chat = {
     chatId: pingAttr(text, 'conversation-id'),
     botId: pingAttr(text, 'seat'),
-    userId: pingAttr(text, 'user-id'),
-    messageId: pingAttr(text, 'message-id'),
     role: PING_ROLES.find((r) => r === pingAttr(text, 'role')) || null,
   }
-  return chat.chatId || chat.botId || chat.userId ? chat : null
-}
-
-// The stream is the workspace's: a ping about another member's Manager
-// thread is not for this desktop. Only when both ids are known — a ping
-// without one, or a server that does not say who is signed in, refetches.
-function forAnotherMember (ping, userId) {
-  return Boolean(ping && ping.botId === 'manager' && ping.userId && userId && String(ping.userId) !== String(userId))
+  return chat.chatId || chat.botId ? chat : null
 }
 
 // One frame from the server → what to do about it.
@@ -192,8 +181,8 @@ function createCable ({ WebSocketImpl, getCookieHeader, onRefetch, onThreads = (
   }
 
   // Any ping may mean a message: the open chats refetch (main.js).
-  function chatPing ({ reason = null, chatId = null, botId = null, userId = null, messageId = null, role = null }) {
-    try { onChat({ reason, chatId, botId, userId, messageId, role }) } catch {}
+  function chatPing ({ reason = null, chatId = null, botId = null, role = null }) {
+    try { onChat({ reason, chatId, botId, role }) } catch {}
   }
 
   async function connect () {
@@ -291,7 +280,6 @@ module.exports = {
   identifierFor,
   subscribeCommand,
   classify,
-  forAnotherMember,
   backoff,
   createCable,
   electronCookieHeader,

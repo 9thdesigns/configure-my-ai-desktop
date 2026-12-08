@@ -969,15 +969,16 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
 
   // A cable ping, or a send from the dock (main.js): the open composer's
   // Manager thread refetches — once for a burst, one fetch at a time. A ping
-  // that names another chat (and not the Manager) is not for the island.
+  // that names another conversation (another member's Manager thread, a
+  // bot's session) is not for the island; only while this thread's id is not
+  // known yet does the seat decide.
   function refreshComposer (ping) {
     if (!composingSurface() || managerFresh) return false
     const chatId = validId(ping?.chatId)
     const botId = validId(ping?.botId)
     const manager = Boolean(botId) && (botId === composer.MANAGER_ID || botId === store.get()?.manager?.id)
     const open = managerConversation?.conversation_id
-    if (chatId && open && chatId !== open && !manager) return false
-    if (!chatId && botId && !manager) return false
+    if (chatId && open) { if (chatId !== open) return false } else if (botId && !manager) return false
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(refreshManager, MANAGER_REFRESH_MS)
     refreshTimer.unref?.()

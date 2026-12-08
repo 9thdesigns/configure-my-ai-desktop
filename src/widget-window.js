@@ -793,16 +793,15 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
   }
 
   // The cable's ping, or a send from the island (main.js): refetch the open
-  // chat, once for a burst, one fetch at a time. A ping that names a chat is
-  // for that chat: another one open here is left alone (a ping for this bot
-  // may be a new conversation of its own, so it still refetches).
+  // chat, once for a burst, one fetch at a time. A ping that names a
+  // conversation is for that one: another one open here is left alone. Only
+  // while this chat's id is not known yet does the seat decide.
   function refreshConversation (ping) {
     if (!chatOpen()) return false
     const chatId = validId(ping?.chatId)
     const botId = validId(ping?.botId)
     const sameBot = Boolean(botId) && botId === openBotId
-    if (chatId && openChatId && chatId !== openChatId && !sameBot) return false
-    if (!chatId && botId && !sameBot) return false
+    if (chatId && openChatId) { if (chatId !== openChatId) return false } else if (botId && !sameBot) return false
     clearTimeout(refreshTimer)
     refreshTimer = unref(setTimeout(() => {
       refreshTimer = null
