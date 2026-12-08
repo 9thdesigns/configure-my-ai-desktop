@@ -381,6 +381,10 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   let managerFresh = false
   let sent = null
   let awaiting = false
+  // What Enter just sent, while the POST is still out: drawn at once as the
+  // sent line with the typing dots under it, so the island never sits blank
+  // between Enter and the server's answer. Null once it has answered.
+  let pendingSend = null
   let composeError = null
   let replyTimer = null
   let replyDeadline = 0
@@ -937,9 +941,17 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     return manager ? botView({ ...manager, id: composer.MANAGER_ID }) : null
   }
 
+  // While a send is out, the session is everything so far (nothing to slice
+  // at yet) and the sent line has no reply: never an earlier answer to the
+  // same words.
+  function composerState () {
+    const v = composer.composerView({ manager: managerView(), conversation: managerConversation, sent: pendingSend === null ? sent : null, awaiting, error: composeError, live: liveReply, fresh: managerFresh })
+    return pendingSend === null ? v : { ...v, sent: { body: pendingSend }, awaiting: true, reply: null, pending: true }
+  }
+
   function composerPayload () {
     return {
-      ...composer.composerView({ manager: managerView(), conversation: managerConversation, sent, awaiting, error: composeError, live: liveReply, fresh: managerFresh }),
+      ...composerState(),
       attachments: actions.attachmentsView({ screenshot: attachedShot, file: attachedFile, saved: savedRecording, notice, localTools: localTools() }),
       screenshots: screenshotsAvailable(),
       revealLabel: platform === 'darwin' ? 'Show in Finder' : platform === 'win32' ? 'Show in Explorer' : 'Show in Folder',
@@ -1078,13 +1090,17 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     const held = screenshotsAvailable() ? screenShare.peek(composer.MANAGER_ID) : null
     const attachment = held ? attachmentPayload(held) : null
     const body = actions.withFile(typed, attachedFile?.path)
-    if (!s.isComposing() || awaiting || (!body && !attachment)) return false
+    if (!s.isComposing() || awaiting || pendingSend !== null || (!body && !attachment)) return false
     composeError = null
     notice = null
     dismissed.delete(composer.MANAGER_ID)
+    // Shown now, before the POST answers (it can take seconds).
+    pendingSend = String(body || 'Shared my screen').trim()
+    pushComposer()
     const input = { bot_id: composer.MANAGER_ID, body }
     const options = { ...(attachment ? { attachment } : {}), ...(managerFresh ? { newThread: true } : {}) }
     const conversation = await Promise.resolve(Object.keys(options).length ? feed?.sendMessage?.(input, options) : feed?.sendMessage?.(input)).catch(() => null)
+    pendingSend = null
     if (conversation && conversation.attachment_error) {
       screenShare.discard(composer.MANAGER_ID)
       attachedShot = null
