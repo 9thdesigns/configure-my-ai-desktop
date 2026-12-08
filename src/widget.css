@@ -637,6 +637,33 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .typing i { animation: none; opacity: 0.6; transform: none; }
 }
 
+/* The turn in flight under the typing bubble (chat-format.js stepNodes):
+   its steps in order, a dot each (filled: done; blue, breathing: in
+   progress; ring: not started), and the model as a caption. Small, on the
+   bot's side, one line per step, cut short; a long list stops at 8 steps. */
+.working-steps {
+  align-self: flex-start;
+  max-width: calc(var(--bubble-max-width) - var(--bubble-tail-w));
+  margin: 4px 0 0 var(--bubble-tail-w);
+  padding: 0 4px;
+  color: var(--chat-delivered-ink);
+  font-size: var(--chat-meta-size);
+  line-height: 16px;
+}
+.working-step-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.working-step { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.working-step-dot { flex: none; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; opacity: 0.7; }
+.working-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.working-step.is-done .working-step-dot { background: currentColor; border-color: transparent; }
+.working-step.is-active { color: var(--chat-ink); }
+.working-step.is-active .working-step-dot { background: var(--bubble-user-bg); border-color: transparent; opacity: 1; animation: working-step-pulse 1.6s ease-in-out infinite; }
+.working-step.is-pending .working-step-label { opacity: 0.7; }
+.working-model { margin: 2px 0 0; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes working-step-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) {
+  .working-step.is-active .working-step-dot { animation: none; }
+}
+
 /* The finished-work shelf: pills beside the dock, 18px from it (the window
    widens for it, widget-window.js), each a 28px face, an icon and a label
    of at most 240px; "N more" past three. */

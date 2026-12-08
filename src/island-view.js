@@ -875,6 +875,20 @@
     return node
   }
 
+  // Under the dots, when the server says how the turn is going: its steps
+  // in order and the model (chat-format.js, the dock's quick chat has the
+  // same), text only. The newest ISLAND_STEPS, so the island grows by a few
+  // lines at most; none at all without it (an older server).
+  const ISLAND_STEPS = 4
+  function workingSteps (working) {
+    const format = window.ChatFormat
+    const view = format ? format.workingView(working) : null
+    if (!view) return null
+    const node = el('div', 'compose-steps')
+    node.replaceChildren(...format.stepNodes({ ...view, steps: view.steps.slice(-ISLAND_STEPS) }, el))
+    return node
+  }
+
   // A reply that arrives whole (the poll fallback) comes in as if typed:
   // at least 90 characters a second, never more than ~1.5s in all. Reduced
   // motion: all at once.
@@ -949,6 +963,8 @@
         nodes.push(replyEl)
       } else if (cv.awaiting) {
         nodes.push(typingDots())
+        const steps = workingSteps(cv.working)
+        if (steps) nodes.push(steps)
       }
     }
     if (cv.error && COMPOSE_ERRORS[cv.error]) nodes.push(line('compose-line is-error', COMPOSE_ERRORS[cv.error]))

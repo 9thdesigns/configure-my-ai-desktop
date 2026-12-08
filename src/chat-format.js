@@ -20,6 +20,13 @@
 //   * The iOS typing bubble (labelled "Replying", no visible word) follows a
 //     message the server is answering beside that work, until the next
 //     assistant message arrives; the working line sits under it.
+//   * While a turn is in flight the server may say how it is going
+//     (`working`: its live line, its steps in order, each done or active,
+//     and the model it runs on). Then the typing bubble shows, and under it
+//     the steps and the model as a small caption, before any working line.
+//     The live line ("Thinking", a phase such as "Loading the model") is the
+//     step in progress when no step is. Without it (an older server, or
+//     nothing in flight) nothing changes.
 
 (function (root, factory) {
   const api = factory()
@@ -32,6 +39,12 @@
   const DAY_MS = 24 * 60 * 60 * 1000
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+  // The turn in flight, as shown: its newest MAX_STEPS steps, labels and
+  // the model cut short (widget-chat.js caps the same in main).
+  const MAX_STEPS = 8
+  const MAX_STEP_LABEL = 120
+  const MAX_MODEL = 60
+  const STEP_STATES = ['done', 'active', 'pending']
 
   const time = (value) => {
     const t = typeof value === 'string' ? Date.parse(value) : NaN
@@ -64,21 +77,84 @@
   //   { key: '<id>', kind: 'message', role, body, groupStart, groupEnd, local? }
   //   { key: 'status', kind: 'status', state: 'delivered' | 'sending' | 'failed', text }
   //   { key: 'typing', kind: 'typing', label: 'Replying' | 'Typing' }
+  //   { key: 'steps', kind: 'steps', steps: [{ label, state }], model }
   //   { key: 'working', kind: 'status', state: 'working', text }
   // messages: the server's, oldest first. outbox: the user's messages not yet
   // confirmed, [{ key, body, failed }]. runningWork: [{ id, title }].
   // replyingAfter: the id of the user's message a send answered "responded"
   // left last. typing: the bot is working on an answer (its mood).
+  // working: the server's turn in flight ({ steps, model }), or none.
   // A reply on its way, or a bot at work on one, is the iOS typing bubble;
   // its generic word is only its label (aria), never shown. "Working on …"
   // says something, so it stays, as a caption under the bubble.
   function threadItems (messages, options = {}) {
     const items = deliveryItems(messages, options)
     const replying = awaitingReply(messages, options.replyingAfter)
-    if (replying || options.typing) items.push({ key: 'typing', kind: 'typing', label: replying ? 'Replying' : 'Typing' })
+    const working = workingView(options.working)
+    if (replying || options.typing || working) items.push({ key: 'typing', kind: 'typing', label: replying ? 'Replying' : 'Typing' })
+    if (working) items.push({ key: 'steps', kind: 'steps', ...working })
     const line = workingLabel(options.runningWork)
     if (line) items.push({ key: 'working', kind: 'status', state: 'working', text: line })
     return items
+  }
+
+  // Text, one line, cut to max ("…"), or ''.
+  function cut (value, max) {
+    if (typeof value !== 'string') return ''
+    // eslint-disable-next-line no-control-regex
+    const text = value.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim()
+    return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`
+  }
+
+  // The turn in flight as the renderers show it: { steps: [{ label, state }],
+  // model } with every value plain text, capped; null when there is nothing
+  // to show. An unknown state is a step done. The live line (`label`) ends
+  // the list as the step in progress when no step is (a bot's "Thinking"
+  // with no steps; a provider phase after steps all done).
+  function workingView (working) {
+    if (!working || typeof working !== 'object' || Array.isArray(working)) return null
+    const steps = (Array.isArray(working.steps) ? working.steps : [])
+      .map((step) => {
+        const label = step && typeof step === 'object' ? cut(step.label, MAX_STEP_LABEL) : ''
+        return label ? { label, state: STEP_STATES.includes(step.state) ? step.state : 'done' } : null
+      })
+      .filter(Boolean)
+    const live = cut(working.label, MAX_STEP_LABEL)
+    if (live && !steps.some((step) => step.state === 'active')) steps.push({ label: live, state: 'active' })
+    const model = cut(working.model, MAX_MODEL)
+    return steps.length || model ? { steps: steps.slice(-MAX_STEPS), model: model || null } : null
+  }
+
+  // What a step's state says, for its aria label.
+  const STEP_WORDS = { done: 'done', active: 'in progress', pending: 'not started' }
+  const stepLabel = (step) => `${step.label}, ${STEP_WORDS[step.state] || STEP_WORDS.pending}`
+
+  // The steps and the model caption as nodes, made with the page's own
+  // el(tag, className, text) (text set as textContent, never HTML): an
+  // ordered list, one item per step (a dot, then the label), and the model.
+  function stepNodes (view, el) {
+    const nodes = []
+    if (view.steps.length) {
+      const list = el('ol', 'working-step-list')
+      list.setAttribute('aria-label', 'Steps')
+      for (const step of view.steps) {
+        const li = el('li', `working-step is-${step.state}`)
+        li.setAttribute('aria-label', stepLabel(step))
+        if (step.state === 'active') li.setAttribute('aria-current', 'step')
+        const dot = el('span', 'working-step-dot')
+        dot.setAttribute('aria-hidden', 'true')
+        li.append(dot, el('span', 'working-step-label', step.label))
+        list.append(li)
+      }
+      nodes.push(list)
+    }
+    if (view.model) {
+      const caption = el('p', 'working-model', view.model)
+      caption.setAttribute('role', 'note')
+      caption.setAttribute('aria-label', `Model: ${view.model}`)
+      nodes.push(caption)
+    }
+    return nodes
   }
 
   function workingLabel (runningWork) {
@@ -134,5 +210,5 @@
     return items
   }
 
-  return { GAP_MS, timeLabel, threadItems, awaitingReply }
+  return { GAP_MS, MAX_STEPS, MAX_STEP_LABEL, MAX_MODEL, timeLabel, threadItems, awaitingReply, workingView, stepLabel, stepNodes }
 })
