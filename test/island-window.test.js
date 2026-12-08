@@ -116,3 +116,16 @@ test('a multi-question card hands over to the app; without questions_count, the 
   assert.equal(view.pending.actionable, false)
   assert.equal(I.islandView({ ...state, focused_bot_id: OPS }).pending.actionable, true, 'absent: one question')
 })
+
+test('a dismissed "New message" is drawn calm while it is still that message; a new one is not', () => {
+  const base = withState({ manager: { ...idleManager, mood: 'responded', needs_count: 1, state: { ...idleManager.state, message_id: 'm1' } } })
+  assert.equal(I.withDismissals(base, new Map()), base, 'nothing dismissed: untouched')
+  const calm = I.withDismissals(base, new Map([['manager', 'm1']]))
+  assert.deepEqual([calm.manager.mood, calm.manager.needs_count], ['idle', 0])
+  // A seat that is the manager (an older feed lists it) goes by the manager's message.
+  const seated = I.withDismissals({ ...base, seats: [{ bot_id: 'manager', mood: 'responded', needs_count: 1, state: null }] }, new Map([['manager', 'm1']]))
+  assert.deepEqual([seated.seats[0].mood, seated.seats[0].needs_count], ['idle', 0])
+  assert.equal(I.islandChip(calm.manager), null)
+  const next = I.withDismissals(base, new Map([['manager', 'm0']]))
+  assert.equal(next.manager.mood, 'responded', 'another message: still news')
+})

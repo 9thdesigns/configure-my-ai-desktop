@@ -224,6 +224,25 @@ function withArrival (view, arrival, state) {
   return { idle: false, mode: 'message', bot: botView(bot), chip: NEW_MESSAGE_CHIP, badge: view.bot?.id === bot.id ? view.badge || 0 : 0, detail: bot.state?.detail || '', pending: null }
 }
 
+// A "New message" the user has opened (the island clicked into, its card
+// opened, or that bot's dock chat): dismissed per bot, keyed by the message
+// it was for. The feed still says 'responded' until the server marks it read,
+// so without this the chip and the dot came back on the next poll or ping.
+// A responded bot whose message is still the dismissed one is drawn calm (no
+// chip, badge 0); a new message shows again.
+const messageKey = (bot) => (bot && bot.state && (bot.state.message_id || bot.state.thread_id)) || null
+function withDismissals (state, dismissed) {
+  if (!state || !dismissed || !dismissed.size) return state
+  const keyFor = (id, bot) => messageKey(id === 'manager' ? state.manager : bot)
+  const quiet = (id, bot) => Boolean(bot) && bot.mood === 'responded' && dismissed.has(id) && dismissed.get(id) === keyFor(id, bot)
+  const calm = (bot) => ({ ...bot, mood: 'idle', needs_count: 0 })
+  return {
+    ...state,
+    manager: quiet('manager', state.manager) ? calm(state.manager) : state.manager,
+    seats: Array.isArray(state.seats) ? state.seats.map((seat) => (quiet(seat.bot_id, seat) ? calm(seat) : seat)) : state.seats,
+  }
+}
+
 // While the widget's Share screen is capturing (screen-share.js), the pill
 // says so, whatever else it was showing: the user always sees when their
 // screen is being looked at.
@@ -341,6 +360,11 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   // A reply that just arrived ({ botId, mood }: the bot's mood then), shown
   // as "New message" until the user opens it or the bot moves on.
   let arrival = null
+  // Messages the user has opened, by bot (withDismissals): botId → its key.
+  const dismissed = new Map()
+  // The bot whose "New message" card is open on an island, dismissed once
+  // it closes (dismissing at once would swap the card for the calm pill).
+  let seenBotId = null
   // The widget's open chat and each active dock bot's last step up
   // (island-active.js trackRecency): the active row's order.
   let openBotId = null
@@ -632,6 +656,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       if (!alive()) return
       if (!expanded && !focused) return
       const wasOpen = expanded
+      const wasComposing = composing
       expanded = false
       composing = false
       // Give the keyboard back. On macOS the island is a non-activating
@@ -655,6 +680,13 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
         }, CLOSE_TRIM_MS)
       }
       place()
+      // A card closed on a "New message", or the composer closed on the
+      // Manager's reply: read, so not news again.
+      if ((wasOpen && seenBotId) || wasComposing) {
+        const id = seenBotId
+        seenBotId = null
+        dismissMessage(id, wasComposing ? composer.MANAGER_ID : null)
+      }
     }
 
     // The window's half of opening the composer: open, focused, in front.
@@ -682,6 +714,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       clearTimeout(collapseTimer)
       if (!alive() || !view || view.idle) return
       expanded = true
+      if (view.mode === 'message') seenBotId = view.bot.id
       if (focus && !focused) {
         focused = true
         takeKeyboard()
@@ -963,6 +996,10 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     if (!s || !s.alive() || !view) return
     everySurface((o) => { if (o !== s && o.isComposing()) o.collapse() })
     activeKey = s.id
+    // Opening the island is opening what it said: the Manager's message, and
+    // the "New message" it was showing for another bot.
+    const shown = view.mode === 'message' ? view.bot.id : null
+    seenBotId = null
     s.beginComposing()
     // A fresh start unless a reply is still on its way.
     if (!awaiting) {
@@ -975,6 +1012,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     pushComposer()
     loadManager()
     s.place()
+    dismissMessage(composer.MANAGER_ID, shown)
   }
 
   // The shortcut: close the open composer, else open one on the display the
@@ -1043,6 +1081,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     if (!s.isComposing() || awaiting || (!body && !attachment)) return false
     composeError = null
     notice = null
+    dismissed.delete(composer.MANAGER_ID)
     const input = { bot_id: composer.MANAGER_ID, body }
     const options = { ...(attachment ? { attachment } : {}), ...(managerFresh ? { newThread: true } : {}) }
     const conversation = await Promise.resolve(Object.keys(options).length ? feed?.sendMessage?.(input, options) : feed?.sendMessage?.(input)).catch(() => null)
@@ -1193,7 +1232,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   // with a quiet team — or the dock turned off — "Show Island" did nothing
   // visible at all.)
   function sync () {
-    const state = store.get()
+    const state = withDismissals(pruneDismissals(store.get()), dismissed)
     if (awaiting && replyTimer) pollReply()
     recency = trackRecency(recency, state, { openBotId })
     const options = { signedIn: typeof feed?.isSignedIn === 'function' ? feed.isSignedIn() : null, openBotId, recency }
@@ -1369,6 +1408,31 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     sync()
   }
 
+  const botIn = (state, id) => (id === composer.MANAGER_ID ? state?.manager : (state?.seats || []).find((seat) => seat.bot_id === id))
+
+  // The user opened these bots' messages: no "New message" for them until
+  // the next one (withDismissals).
+  function dismissMessage (...ids) {
+    const state = store.get()
+    for (const id of ids) {
+      if (!id) continue
+      const bot = botIn(state, id)
+      if (bot && bot.mood === 'responded') dismissed.set(id, messageKey(id === composer.MANAGER_ID ? state.manager : bot))
+      if (arrival?.botId === id) arrival = null
+    }
+    sync()
+  }
+
+  // A dismissal lasts while that message is the bot's news: it moved on (not
+  // responded) or answered again (a new key), and it is forgotten.
+  function pruneDismissals (state) {
+    for (const [id, key] of [...dismissed]) {
+      const bot = botIn(state, id)
+      if (!bot || bot.mood !== 'responded' || messageKey(id === composer.MANAGER_ID ? state.manager : bot) !== key) dismissed.delete(id)
+    }
+    return state
+  }
+
   return {
     sync,
     registerIpc,
@@ -1391,6 +1455,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       const state = store.get()
       const bot = id === 'manager' ? state?.manager : (state?.seats || []).find((s) => s.bot_id === id)
       if (!bot) return
+      dismissed.delete(id)
       arrival = { botId: id, mood: bot.mood }
       sync()
     },
@@ -1400,7 +1465,9 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       const next = validId(id) || null
       if (next === openBotId) return
       openBotId = next
-      sync()
+      // The dock's chat for a bot is its message opened, here too.
+      if (next) dismissMessage(next)
+      else sync()
     },
     setAmbient (state) {
       ambient = validAmbient(state)
@@ -1447,6 +1514,7 @@ module.exports = {
   MODES,
   previews,
   withArrival,
+  withDismissals,
   withActiveRow,
   OPEN_CHIP,
   withRecording,
