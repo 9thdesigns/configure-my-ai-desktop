@@ -36,7 +36,7 @@ const { createWidgetController } = require('./widget-window')
 const { afterSwitch } = require('./workspaces')
 const { createIslandController } = require('./island-window')
 const { createElectronLogoCache } = require('./workspace-logos')
-const { createCable, electronCookieHeader } = require('./widget-cable')
+const { createCable, electronCookieHeader, forAnotherMember } = require('./widget-cable')
 const { installNativeFeel } = require('./native-feel')
 const { initLocalTools } = require('./local-tools-main')
 const { createAppIconController, createElectronRenderer, createElectronApplier } = require('./app-icon')
@@ -717,6 +717,8 @@ async function switchWorkspace (id) {
 // debounced, one fetch at a time). The main window is never touched: the web
 // app keeps its own page up to date.
 function refreshOpenChats (ping, { except = null } = {}) {
+  // Another member's Manager thread (the stream is the workspace's).
+  if (forAnotherMember(ping, widgetStore?.get()?.user_id)) return
   if (except !== 'widget') widget?.refreshConversation?.(ping)
   if (except !== 'island') island?.refreshComposer?.(ping)
 }

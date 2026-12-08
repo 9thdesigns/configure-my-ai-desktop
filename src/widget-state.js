@@ -314,8 +314,12 @@ function widgetStateFrom (input, { trusted = false } = {}) {
 
   const known = new Set([manager?.id, ...seats.map((s) => s.bot_id)].filter(Boolean))
   const focused = validId(input.focused_bot_id)
+  // Who is signed in, when the server says (user_id, or user.id): a cable
+  // ping about another member's Manager thread is not for this desktop.
+  const userId = validId(input.user_id) || validId(input.user?.id)
 
   return {
+    ...(userId ? { user_id: userId } : {}),
     workspace: { id: workspace.id, name: workspace.name },
     workspaces,
     manager,

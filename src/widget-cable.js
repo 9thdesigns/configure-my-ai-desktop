@@ -22,11 +22,20 @@
 // socket is down.
 //
 // Every ping, whatever its reason (or none: an older server), also says a
-// chat may have moved: onChat({ reason, chatId, botId }) lets main refetch
-// the chat that is open in the dock and the island (main.js). "chat" is a
-// reason of its own — a message was created — and needs nothing else. The
-// ids are optional (data-chat-id / data-conversation-id / data-bot-session-id,
-// data-bot-id): with them a surface showing another chat stays quiet.
+// chat may have moved: onChat({ reason, chatId, botId, userId, messageId,
+// role }) lets main refetch the chat that is open in the dock and the island
+// (main.js). A ping about one message (reason "threads", as before) names it:
+//
+//   <meta name="desktop_widget" content="refresh" data-reason="threads"
+//     data-workspace-id="…" data-seat="manager|<bot id>"
+//     data-conversation-id="…" data-message-id="…" data-role="user|assistant"
+//     data-user-id="<the conversation owner's user id>">
+//
+// data-seat and data-conversation-id are the ids of /desktop/widget/bots/
+// :id/messages?conversation_id=. With them a surface showing another chat
+// stays quiet; the stream is workspace-wide, so data-user-id tells another
+// member's Manager thread from one's own (forAnotherMember). A ping without
+// them (an older server) is for an unknown chat: every open surface refetches.
 //
 // The socket runs in the main process with the default session's cookies
 // (ActionCable authenticates the connection from them) and our own Origin;
@@ -66,26 +75,38 @@ function subscribeCommand (streamName) {
 // and the data-reason inside it when there is one.
 const WIDGET_PING = /\btargets?=["'][^"']*\bdesktop_widget\b[^>]*>(?:[\s\S]*?\bdata-reason=["']([a-z_]{1,32})["'])?/
 
-// The chat a ping names, when it names one: { chatId, botId }, each an id or
-// null. Read only from the element aimed at desktop_widget.
+// The message a ping names, when it names one: { chatId, botId, userId,
+// messageId, role }, each an id (role: user | assistant) or null. Read only
+// from the element aimed at desktop_widget; anything that is not an id is
+// no id.
 const PING_ID = /^[A-Za-z0-9_-]{1,64}$/
-const pingAttr = (text, names) => {
-  for (const name of names) {
-    const found = new RegExp(`\\bdata-${name}=["']([^"']*)["']`).exec(text)
-    if (found && PING_ID.test(found[1])) return found[1]
-  }
-  return null
+const PING_ROLES = ['user', 'assistant']
+const pingAttr = (text, name) => {
+  const found = new RegExp(`\\bdata-${name}=["']([^"']{0,128})["']`).exec(text)
+  return found && PING_ID.test(found[1]) ? found[1] : null
 }
 function chatOf (message, at = 0) {
   const end = message.indexOf('</turbo-stream>', at)
   const text = message.slice(at, end < 0 ? message.length : end)
-  const chatId = pingAttr(text, ['chat-id', 'conversation-id', 'bot-session-id'])
-  const botId = pingAttr(text, ['bot-id'])
-  return chatId || botId ? { chatId, botId } : null
+  const chat = {
+    chatId: pingAttr(text, 'conversation-id'),
+    botId: pingAttr(text, 'seat'),
+    userId: pingAttr(text, 'user-id'),
+    messageId: pingAttr(text, 'message-id'),
+    role: PING_ROLES.find((r) => r === pingAttr(text, 'role')) || null,
+  }
+  return chat.chatId || chat.botId || chat.userId ? chat : null
+}
+
+// The stream is the workspace's: a ping about another member's Manager
+// thread is not for this desktop. Only when both ids are known — a ping
+// without one, or a server that does not say who is signed in, refetches.
+function forAnotherMember (ping, userId) {
+  return Boolean(ping && ping.botId === 'manager' && ping.userId && userId && String(ping.userId) !== String(userId))
 }
 
 // One frame from the server → what to do about it.
-//   welcome | ping | confirm | reject | refetch | threads | chat | disconnect | ignore
+//   welcome | ping | confirm | reject | refetch | threads | disconnect | ignore
 function classify (data, streamName) {
   let frame
   try {
@@ -108,7 +129,6 @@ function classify (data, streamName) {
   const chat = chatOf(message, ping.index)
   const named = chat ? { chat } : {}
   if (ping[1] === 'threads') return { kind: 'threads', ...named }
-  if (ping[1] === 'chat') return { kind: 'chat', ...named }
   return ping[1] ? { kind: 'refetch', reason: ping[1], ...named } : { kind: 'refetch', ...named }
 }
 
@@ -172,8 +192,8 @@ function createCable ({ WebSocketImpl, getCookieHeader, onRefetch, onThreads = (
   }
 
   // Any ping may mean a message: the open chats refetch (main.js).
-  function chatPing ({ reason = null, chatId = null, botId = null }) {
-    try { onChat({ reason, chatId, botId }) } catch {}
+  function chatPing ({ reason = null, chatId = null, botId = null, userId = null, messageId = null, role = null }) {
+    try { onChat({ reason, chatId, botId, userId, messageId, role }) } catch {}
   }
 
   async function connect () {
@@ -207,8 +227,8 @@ function createCable ({ WebSocketImpl, getCookieHeader, onRefetch, onThreads = (
       }
       if (action.kind === 'refetch') refetchSoon()
       if (action.kind === 'threads') onThreads()
-      if (action.kind === 'refetch' || action.kind === 'threads' || action.kind === 'chat') {
-        chatPing({ reason: action.kind === 'refetch' ? action.reason || null : action.kind, ...(action.chat || {}) })
+      if (action.kind === 'refetch' || action.kind === 'threads') {
+        chatPing({ reason: action.kind === 'threads' ? 'threads' : action.reason || null, ...(action.chat || {}) })
       }
       if (action.kind === 'reject') {
         // A stream name the server no longer accepts (signed out, rotated):
@@ -271,6 +291,7 @@ module.exports = {
   identifierFor,
   subscribeCommand,
   classify,
+  forAnotherMember,
   backoff,
   createCable,
   electronCookieHeader,

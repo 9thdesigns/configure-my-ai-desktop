@@ -32,16 +32,37 @@ const STREAM = 'ImRlc2t0b3Bfd2lkZ2V0OjEyMyI=--0123456789abcdef0123456789abcdef01
 const frame = (message) => JSON.stringify({ identifier: C.identifierFor(STREAM), message })
 const ping = (attrs) => `<turbo-stream action="replace" target="desktop_widget"><template><meta name="desktop_widget" content="refresh"${attrs ? ` ${attrs}` : ''}></template></turbo-stream>`
 
-test('the ping: "chat" is a reason of its own, and a ping may name the chat and its bot; the old shapes read as before', () => {
-  assert.deepEqual(C.classify(frame(ping('data-reason="chat"')), STREAM), { kind: 'chat' })
-  assert.deepEqual(C.classify(frame(ping(`data-reason="chat" data-chat-id="${THREAD}" data-bot-id="${ADA}"`)), STREAM), { kind: 'chat', chat: { chatId: THREAD, botId: ADA } })
-  assert.deepEqual(C.classify(frame(ping(`data-reason="threads" data-bot-session-id="${THREAD}"`)), STREAM), { kind: 'threads', chat: { chatId: THREAD, botId: null } })
-  assert.deepEqual(C.classify(frame(ping(`data-reason="needs" data-conversation-id="${THREAD}"`)), STREAM), { kind: 'refetch', reason: 'needs', chat: { chatId: THREAD, botId: null } })
-  assert.deepEqual(C.classify(frame(ping('data-reason="chat" data-chat-id="no good; drop"')), STREAM), { kind: 'chat' }, 'an id that is not an id is no id')
-  assert.deepEqual(C.classify(frame(`${ping('data-reason="chat"')}<turbo-stream action="replace" target="badge"><template><meta data-chat-id="${THREAD}"></template></turbo-stream>`), STREAM), { kind: 'chat' }, 'only the element aimed at desktop_widget is read')
+const named = ({ seat = 'manager', conversation = THREAD, message = 'm-9', role = 'user', user = '42' } = {}) =>
+  `data-reason="threads" data-workspace-id="ws-1" data-seat="${seat}" data-conversation-id="${conversation}" data-message-id="${message}" data-role="${role}" data-user-id="${user}"`
+
+test('the ping: still "threads", and it may name the message — seat, conversation, message, role, owner; the old shapes read as before', () => {
+  assert.deepEqual(C.classify(frame(ping(named())), STREAM), { kind: 'threads', chat: { chatId: THREAD, botId: 'manager', userId: '42', messageId: 'm-9', role: 'user' } })
+  assert.deepEqual(C.classify(frame(ping(named({ seat: ADA, role: 'assistant' }))), STREAM).chat, { chatId: THREAD, botId: ADA, userId: '42', messageId: 'm-9', role: 'assistant' })
+  assert.deepEqual(C.classify(frame(ping(`data-reason="needs" data-conversation-id="${THREAD}"`)), STREAM), { kind: 'refetch', reason: 'needs', chat: { chatId: THREAD, botId: null, userId: null, messageId: null, role: null } })
+  assert.deepEqual(C.classify(frame(ping(named({ seat: 'no good; drop', conversation: 'x'.repeat(65), role: 'tool', user: '<b>' }))), STREAM), { kind: 'threads' }, 'what is not an id is no id: an unknown chat')
+  assert.equal(C.classify(frame(ping(named({ role: 'system' }))), STREAM).chat.role, null)
+  assert.deepEqual(C.classify(frame(`${ping('data-reason="threads"')}<turbo-stream action="replace" target="badge"><template><meta data-conversation-id="${THREAD}"></template></turbo-stream>`), STREAM), { kind: 'threads' }, 'only the element aimed at desktop_widget is read')
   assert.deepEqual(C.classify(frame(ping('data-reason="threads"')), STREAM), { kind: 'threads' })
   assert.deepEqual(C.classify(frame(ping('data-reason="seats"')), STREAM), { kind: 'refetch', reason: 'seats' })
+  assert.deepEqual(C.classify(frame(ping('data-reason="chat"')), STREAM), { kind: 'refetch', reason: 'chat' }, 'no reason of its own: an unknown one is the full refresh, as before')
   assert.deepEqual(C.classify(frame(ping('')), STREAM), { kind: 'refetch' })
+})
+
+test('another member\'s Manager thread is not for this desktop — only when both ids are known', () => {
+  const mine = { botId: 'manager', chatId: THREAD, userId: '42' }
+  assert.equal(C.forAnotherMember(mine, '42'), false)
+  assert.equal(C.forAnotherMember(mine, 42), false)
+  assert.equal(C.forAnotherMember(mine, '7'), true)
+  assert.equal(C.forAnotherMember(mine, null), false, 'widget.json does not say who is signed in: refetch')
+  assert.equal(C.forAnotherMember({ botId: 'manager', chatId: THREAD, userId: null }, '7'), false, 'the ping does not say whose: refetch')
+  assert.equal(C.forAnotherMember({ botId: ADA, chatId: THREAD, userId: '42' }, '7'), false, 'a bot\'s chat is matched by its ids, not its owner')
+  assert.equal(C.forAnotherMember({ reason: null, chatId: null, botId: null }, '7'), false, 'the old ping')
+  assert.equal(C.forAnotherMember(undefined, '7'), false)
+  // widget.json: user_id (or user.id) when the server sends it, else absent.
+  assert.equal(widgetStateFrom({ ...fixture, user_id: 42 }).user_id, '42')
+  assert.equal(widgetStateFrom({ ...fixture, user: { id: 'u-1' } }).user_id, 'u-1')
+  assert.equal('user_id' in widgetStateFrom(fixture), false)
+  assert.equal('user_id' in widgetStateFrom({ ...fixture, user_id: 'not an id!' }), false)
 })
 
 function cableHarness () {
@@ -72,7 +93,7 @@ function cableHarness () {
   return { sockets, cable, advance, seen }
 }
 
-test('the cable: every desktop_widget ping says a chat may have moved — the old shape, each reason, and once on (re)connect; "chat" leaves widget.json alone', async () => {
+test('the cable: every desktop_widget ping says a chat may have moved — the old shape, each reason, the named message, and once on (re)connect', async () => {
   const { sockets, cable, advance, seen } = cableHarness()
   cable.setStream(STREAM)
   await tick()
@@ -80,24 +101,24 @@ test('the cable: every desktop_widget ping says a chat may have moved — the ol
   ws.server({ type: 'welcome' })
   ws.server({ type: 'confirm_subscription' })
   assert.equal(cable.state(), 'live')
-  assert.deepEqual(seen.chats, [{ reason: 'connected', chatId: null, botId: null }], 'whatever was said while we were away')
+  assert.deepEqual(seen.chats, [{ reason: 'connected', chatId: null, botId: null, userId: null, messageId: null, role: null }], 'whatever was said while we were away')
   advance(300)
   assert.equal(seen.refetch, 1)
 
   ws.server(frame(ping('')))
-  assert.deepEqual(seen.chats.at(-1), { reason: null, chatId: null, botId: null }, 'the old ping, no reason')
+  assert.deepEqual(seen.chats.at(-1), { reason: null, chatId: null, botId: null, userId: null, messageId: null, role: null }, 'the old ping, no reason')
   ws.server(frame(ping('data-reason="threads"')))
-  assert.deepEqual(seen.chats.at(-1), { reason: 'threads', chatId: null, botId: null })
+  assert.deepEqual(seen.chats.at(-1), { reason: 'threads', chatId: null, botId: null, userId: null, messageId: null, role: null })
   assert.equal(seen.threads, 1, 'and the recents card as before')
   ws.server(frame(ping('data-reason="needs"')))
-  assert.deepEqual(seen.chats.at(-1), { reason: 'needs', chatId: null, botId: null })
+  assert.deepEqual(seen.chats.at(-1), { reason: 'needs', chatId: null, botId: null, userId: null, messageId: null, role: null })
   advance(300)
   assert.equal(seen.refetch, 2, 'the two widget.json pings, debounced into one')
 
-  ws.server(frame(ping(`data-reason="chat" data-chat-id="${THREAD}" data-bot-id="${ADA}"`)))
-  assert.deepEqual(seen.chats.at(-1), { reason: 'chat', chatId: THREAD, botId: ADA })
+  ws.server(frame(ping(named({ seat: ADA, role: 'assistant' }))))
+  assert.deepEqual(seen.chats.at(-1), { reason: 'threads', chatId: THREAD, botId: ADA, userId: '42', messageId: 'm-9', role: 'assistant' })
   advance(300)
-  assert.deepEqual([seen.refetch, seen.threads], [2, 1], 'a chat ping refetches neither widget.json nor the card')
+  assert.deepEqual([seen.refetch, seen.threads], [2, 2], 'a message ping is a threads ping: the card, never widget.json')
 
   ws.server({ type: 'ping', message: 1 })
   ws.server(frame('<turbo-stream action="replace" target="badge"></turbo-stream>'))
@@ -395,6 +416,11 @@ test('island: a ping that names another chat is not for the island; the Manager\
   assert.equal(controller.refreshComposer({ chatId: OTHER_THREAD, botId: 'manager' }), true, 'a new Manager session started elsewhere')
   assert.equal(controller.refreshComposer({ botId: 'manager' }), true)
   assert.equal(controller.refreshComposer({ reason: null, chatId: null, botId: null }), true, 'the old ping')
+  // The ping as the cable hands it over, for seat "manager".
+  const fromCable = (attrs) => ({ reason: 'threads', ...C.classify(frame(ping(attrs)), STREAM).chat })
+  assert.equal(controller.refreshComposer(fromCable(named({ seat: 'manager', conversation: THREAD }))), true, 'the open Manager thread')
+  assert.equal(controller.refreshComposer(fromCable(named({ seat: 'manager', conversation: OTHER_THREAD }))), true, 'seat "manager", another of its threads')
+  assert.equal(controller.refreshComposer(fromCable(named({ seat: ADA, conversation: OTHER_THREAD }))), false, 'a bot\'s session')
   t.mock.timers.tick(I.MANAGER_REFRESH_MS)
   assert.equal(feed.asked, 2)
   controller.destroy()
@@ -534,4 +560,5 @@ test('main: every cable ping and each surface\'s send refresh the other open cha
   assert.match(main, /onSent: \(sentTo\) => refreshOpenChats\(\{ botId: sentTo\?\.bot_id \}, \{ except: 'widget' \}\)/)
   assert.match(main, /onSent: \(sentTo\) => refreshOpenChats\(\{ botId: sentTo\?\.bot_id \}, \{ except: 'island' \}\)/)
   assert.match(main, /cableLive: \(\) => cable\?\.state\(\) === 'live'/)
+  assert.match(fn, /if \(forAnotherMember\(ping, widgetStore\?\.get\(\)\?\.user_id\)\) return/, 'another member\'s Manager thread refetches nothing')
 })
