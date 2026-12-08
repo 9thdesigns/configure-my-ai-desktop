@@ -198,3 +198,75 @@ test('"response arrived" lets go when the bot starts on something new', async (t
   store.set({ ...calm, manager: { ...calm.manager, mood: 'working' } })
   assert.notEqual(view().chip.label, 'New message')
 })
+
+// Opening the island clears "New message", and it stays cleared: the feed
+// keeps saying 'responded' until the server marks it read, so the island
+// remembers which message was opened (withDismissals).
+const responded = (base, key) => ({ ...base, manager: { ...base.manager, mood: 'responded', needs_count: 1, state: { ...base.manager.state, waiting: null, message_id: key } } })
+
+test('a reply while closed shows; clicking the island clears it, and it stays cleared across polls; the next reply shows again', async (t) => {
+  const calm = widgetStateFrom({ ...fixture, manager: idleManager, seats: fixture.seats.map((s) => ({ ...s, mood: 'idle', state: { ...s.state, waiting: null } })) })
+  const { island, ipc, win, store, view } = await start(t, calm)
+  store.set(responded(calm, 'm1'))
+  island.responseArrived({ bot_id: 'manager' })
+  assert.deepEqual([view().mode, view().chip.label, view().badge], ['message', 'New message', 1])
+  ipc.emit('cma-island:compose', win)
+  assert.notEqual(view().mode, 'message', 'opened: no chip')
+  assert.equal(view().badge || 0, 0, 'and no dot')
+  ipc.emit('cma-island:collapse', win)
+  // The next poll (a fresh state, still 'responded' for the same message) and a ping.
+  store.set(responded(calm, 'm1'))
+  island.sync()
+  assert.notEqual(view().mode, 'message', 'stays gone')
+  assert.equal(view().badge || 0, 0)
+  // A new message: shown again.
+  store.set(responded(calm, 'm2'))
+  island.responseArrived({ bot_id: 'manager' })
+  assert.deepEqual([view().mode, view().chip.label], ['message', 'New message'])
+  // Even without the arrival event, a new message id is not the dismissed one.
+  ipc.emit('cma-island:compose', win)
+  ipc.emit('cma-island:collapse', win)
+  assert.notEqual(view().mode, 'message')
+  store.set(responded(calm, 'm3'))
+  assert.equal(view().chip.label, 'New message')
+})
+
+test('a "New message" card opened (hover or click) is cleared once it closes; the dock chat for that bot clears it too', async (t) => {
+  const calm = widgetStateFrom({ ...fixture, manager: idleManager, seats: fixture.seats.map((s) => ({ ...s, mood: 'idle', state: { ...s.state, waiting: null } })) })
+  const adaSaid = (key) => ({ ...calm, seats: calm.seats.map((s) => (s.bot_id === ADA ? { ...s, mood: 'responded', needs_count: 2, state: { ...s.state, message_id: key } } : s)) })
+  const { island, ipc, win, store, view, layout } = await start(t, calm)
+  store.set(adaSaid('a1'))
+  assert.deepEqual([view().mode, view().bot.id], ['message', ADA])
+  ipc.emit('cma-island:hover', win, true)
+  t.mock.timers.tick(I.HOVER_PREVIEW_MS)
+  assert.equal(layout().expanded, true)
+  assert.equal(view().mode, 'message', 'the card keeps its message while open')
+  ipc.emit('cma-island:hover', win, false)
+  t.mock.timers.tick(I.HOVER_LEAVE_MS)
+  assert.equal(layout().expanded, false)
+  store.set(adaSaid('a1'))
+  assert.notEqual(view().mode, 'message', 'closed: cleared, and stays so')
+  assert.equal((view().stack?.faces || []).some((f) => f.id === ADA), false, 'no unread face for it in the row')
+  // The next reply; then the dock's chat for Ada opens: cleared here too.
+  store.set(adaSaid('a2'))
+  assert.equal(view().mode, 'message')
+  island.setOpenBot(ADA)
+  island.setOpenBot(null)
+  store.set(adaSaid('a2'))
+  assert.notEqual(view().mode, 'message')
+  // Ada starts work and answers again under the same id: the dismissal was forgotten when it moved on.
+  store.set({ ...calm, seats: calm.seats.map((s) => (s.bot_id === ADA ? { ...s, mood: 'working' } : s)) })
+  store.set(adaSaid('a2'))
+  assert.equal(view().mode, 'message')
+})
+
+test('the Manager\'s reply read in the composer is not "New message" once it closes', async (t) => {
+  const calm = widgetStateFrom({ ...fixture, manager: idleManager, seats: fixture.seats.map((s) => ({ ...s, mood: 'idle', state: { ...s.state, waiting: null } })) })
+  const { ipc, win, store, view } = await start(t, calm)
+  ipc.emit('cma-island:compose', win)
+  // The reply lands while the composer is open (the feed: responded).
+  store.set(responded(calm, 'm1'))
+  ipc.emit('cma-island:collapse', win)
+  store.set(responded(calm, 'm1'))
+  assert.notEqual(view().mode, 'message')
+})

@@ -17,8 +17,9 @@
 //   * While work runs for the conversation, one line says so at the end:
 //     "Working on <title>" for one thing, "Working on N things" for more
 //     (the web app's strip above its composer says the same).
-//   * "Replying…" follows a message the server is answering beside that
-//     work, until the next assistant message arrives.
+//   * The iOS typing bubble (labelled "Replying", no visible word) follows a
+//     message the server is answering beside that work, until the next
+//     assistant message arrives; the working line sits under it.
 
 (function (root, factory) {
   const api = factory()
@@ -62,17 +63,21 @@
   //   { key: 'sep:<id>', kind: 'separator', text }
   //   { key: '<id>', kind: 'message', role, body, groupStart, groupEnd, local? }
   //   { key: 'status', kind: 'status', state: 'delivered' | 'sending' | 'failed', text }
+  //   { key: 'typing', kind: 'typing', label: 'Replying' | 'Typing' }
   //   { key: 'working', kind: 'status', state: 'working', text }
-  //   { key: 'replying', kind: 'status', state: 'replying', text }
   // messages: the server's, oldest first. outbox: the user's messages not yet
   // confirmed, [{ key, body, failed }]. runningWork: [{ id, title }].
   // replyingAfter: the id of the user's message a send answered "responded"
-  // left last.
+  // left last. typing: the bot is working on an answer (its mood).
+  // A reply on its way, or a bot at work on one, is the iOS typing bubble;
+  // its generic word is only its label (aria), never shown. "Working on …"
+  // says something, so it stays, as a caption under the bubble.
   function threadItems (messages, options = {}) {
     const items = deliveryItems(messages, options)
+    const replying = awaitingReply(messages, options.replyingAfter)
+    if (replying || options.typing) items.push({ key: 'typing', kind: 'typing', label: replying ? 'Replying' : 'Typing' })
     const line = workingLabel(options.runningWork)
     if (line) items.push({ key: 'working', kind: 'status', state: 'working', text: line })
-    if (awaitingReply(messages, options.replyingAfter)) items.push({ key: 'replying', kind: 'status', state: 'replying', text: 'Replying…' })
     return items
   }
 
