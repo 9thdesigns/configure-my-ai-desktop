@@ -150,14 +150,14 @@ pageTest('recording: a red 8px dot, pulsing once every 1.2s', async (page) => {
   assert.equal(await page.locator('#island').getAttribute('data-mode'), 'recording')
 })
 
-pageTest('the jelly badge (jelly-badge.js) paints the island\'s count on the avatar, and nothing when there is nothing to count', async (page) => {
+pageTest('the jelly badge (jelly-badge.js) paints the island\'s dot on the avatar (the count is in the label), and nothing when there is nothing to show', async (page) => {
   await show(page, VIEWS.message)
   assert.equal(await page.locator('[data-role="badge"]').isHidden(), false)
   const jelly = await page.evaluate(() => {
     const j = document.querySelector('[data-role="badge"] .jelly')
     return { kind: j.dataset.kind, glyph: j.querySelector('.jelly-glyph').textContent, ring: getComputedStyle(j).getPropertyValue('--jelly-ring').trim() }
   })
-  assert.deepEqual([jelly.kind, jelly.glyph], ['unread', '2'], 'a message: the indigo count')
+  assert.deepEqual([jelly.kind, jelly.glyph], ['unread', ''], 'a message: a dot (green, island.css), no digits')
   assert.match(jelly.ring, /#000|#0a0a0a|var\(--pill/, 'the ring is the island\'s fill')
   // Nothing to count: the slot stays and the badge plays itself out
   // (jelly-badge.js leave), rather than vanishing at once.

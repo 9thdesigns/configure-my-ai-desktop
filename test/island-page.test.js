@@ -195,6 +195,65 @@ pageTest('haptics: reaching the grabber (once it shows) asks for one tick, leavi
   assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'haptic')), [['haptic', 'hover', 'grabber'], ['haptic', 'leave', 'grabber']])
 })
 
+// The avatar's new-message dot: 8px, no digits (the count is said in the
+// label), a 2px ring in the pill's fill, on the corner outside the face so
+// it clips the avatar by 2px at most; green for something new, red for a
+// failure or anything waiting on the user; working shows no dot.
+const dotLook = (page) => page.evaluate(() => {
+  document.getAnimations().forEach((a) => { if (a.effect.getComputedTiming().endTime !== Infinity) a.finish() })
+  const j = document.querySelector('[data-role="badge"] .jelly')
+  const pill = j && j.querySelector('.jelly-pill')
+  const s = pill && getComputedStyle(pill)
+  const r = pill && pill.getBoundingClientRect()
+  const a = document.querySelector('[data-role="avatar"]').getBoundingClientRect()
+  // How far the dot reaches into the round face.
+  const R = a.width / 2
+  const into = r ? R + r.width / 2 - Math.hypot(r.x + r.width / 2 - (a.x + R), r.y + r.height / 2 - (a.y + a.height / 2)) : 0
+  return {
+    kind: j && j.dataset.kind,
+    shown: Boolean(s && s.display !== 'none'),
+    w: pill && pill.offsetWidth, h: pill && pill.offsetHeight, text: j ? j.textContent : '', bg: s && s.backgroundColor, img: s && s.backgroundImage, ring: s && s.boxShadow, into,
+  }
+})
+
+pageTest('the avatar\'s dot: 8px, no digits, green for new, red for failed or waiting on you, none while working', async (page) => {
+  await layout(page)
+  const GREEN = 'rgb(48, 209, 88)'
+  const RED = 'rgb(255, 69, 58)'
+  const cases = [
+    [{ mode: 'message', chip: { kind: 'responded', label: 'New message' }, badge: 3 }, GREEN],
+    [{ mode: 'idle', chip: { kind: 'open', label: 'Chatting' }, badge: 2 }, GREEN],
+    [{ mode: 'message', chip: { kind: 'failed', label: 'Failed' }, badge: 1 }, RED],
+    [{ mode: 'question', chip: { kind: 'question', label: 'Questions' }, badge: 2 }, RED],
+    [{ mode: 'question', chip: { kind: 'waiting', label: 'Waiting on you' }, badge: 0 }, RED],
+    [{ mode: 'approval', chip: { kind: 'approval', label: 'Needs approval' }, badge: 1 }, RED],
+  ]
+  let first = true
+  for (const [over, colour] of cases) {
+    await page.evaluate((view) => window.__cma.view(view), { ...VIEW, ...over })
+    if (first) {
+      first = false
+      const ins = await page.evaluate(() => document.getAnimations().filter((a) => a.effect.target.matches('[data-role="badge"] .jelly-pill')).map((a) => a.effect.getKeyframes().map((k) => k.transform)))
+      assert.deepEqual(ins, [['scale(0.7)', 'scale(1)']], "the dot comes in with the jelly badge's scale .7 → 1")
+    }
+    await settle(page)
+    const d = await dotLook(page)
+    const what = `${over.mode}/${over.chip.kind}`
+    assert.equal(d.shown, true, `${what}: a dot`)
+    assert.deepEqual([d.w, d.h], [8, 8], `${what}: 8px`)
+    assert.equal(d.text, '', `${what}: no digits`)
+    assert.equal(d.bg, colour, what)
+    assert.equal(d.img, 'none', `${what}: flat, no gradient`)
+    assert.match(d.ring, /0px 0px 0px 2px$/, `${what}: a 2px ring`)
+    assert.ok(d.into <= 2, `${what}: clips the face by 2px at most (${d.into.toFixed(2)})`)
+  }
+  assert.match(await page.locator('[data-role="bar"]').getAttribute('aria-label'), /1 needs you$/, 'the count, said in the label')
+  await page.evaluate((view) => window.__cma.view(view), { ...VIEW, mode: 'working', badge: 0 })
+  await settle(page)
+  await dotLook(page) // plays the dot out; it hides once that has finished
+  assert.equal((await dotLook(page)).shown, false, 'working: no dot (the face works instead)')
+})
+
 pageTest('the active row: the dock\'s other active faces after the lead, each with the dock\'s badge, and +N', async (page) => {
   await layout(page)
   await settle(page)
@@ -207,6 +266,7 @@ pageTest('the active row: the dock\'s other active faces after the lead, each wi
       working: faces.map((f) => f.dataset.working),
       dots: faces.map((f) => Boolean(f.querySelector('.jelly[data-working]'))),
       glyph: faces[1].querySelector('.jelly-glyph')?.textContent,
+      dot: (() => { const p = faces[1].querySelector('.jelly-pill'); return [p.offsetWidth, getComputedStyle(p).backgroundColor] })(),
       more: document.querySelector('.stack-more')?.textContent,
       stacked: document.getElementById('island').hasAttribute('data-stacked'),
       label: document.querySelector('[data-role="bar"]').getAttribute('aria-label'),
@@ -216,7 +276,8 @@ pageTest('the active row: the dock\'s other active faces after the lead, each wi
   assert.deepEqual(row.ids, ['ada', 'lin'])
   assert.deepEqual(row.working, ['true', 'false'])
   assert.deepEqual(row.dots, [true, false], 'the working dots, as on the dock seat')
-  assert.equal(row.glyph, '3', 'the unread count, as on the dock seat')
+  assert.equal(row.glyph, '', 'a dot, no digits (the count is in the label)')
+  assert.deepEqual(row.dot, [6, 'rgb(48, 209, 88)'], 'a 6px green dot: the lead\'s stays loudest')
   assert.equal(row.more, '+2')
   assert.equal(row.stacked, true)
   assert.equal(row.overlap, false, 'clear of the lead and its badge')
