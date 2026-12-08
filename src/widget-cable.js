@@ -21,6 +21,13 @@
 // widget.json as before. The ≤30s poll stays as the fallback for when the
 // socket is down.
 //
+// Every ping, whatever its reason (or none: an older server), also says a
+// chat may have moved: onChat({ reason, chatId, botId }) lets main refetch
+// the chat that is open in the dock and the island (main.js). "chat" is a
+// reason of its own — a message was created — and needs nothing else. The
+// ids are optional (data-chat-id / data-conversation-id / data-bot-session-id,
+// data-bot-id): with them a surface showing another chat stays quiet.
+//
 // The socket runs in the main process with the default session's cookies
 // (ActionCable authenticates the connection from them) and our own Origin;
 // nothing here ever reaches a renderer. The protocol handling is pure and
@@ -59,8 +66,26 @@ function subscribeCommand (streamName) {
 // and the data-reason inside it when there is one.
 const WIDGET_PING = /\btargets?=["'][^"']*\bdesktop_widget\b[^>]*>(?:[\s\S]*?\bdata-reason=["']([a-z_]{1,32})["'])?/
 
+// The chat a ping names, when it names one: { chatId, botId }, each an id or
+// null. Read only from the element aimed at desktop_widget.
+const PING_ID = /^[A-Za-z0-9_-]{1,64}$/
+const pingAttr = (text, names) => {
+  for (const name of names) {
+    const found = new RegExp(`\\bdata-${name}=["']([^"']*)["']`).exec(text)
+    if (found && PING_ID.test(found[1])) return found[1]
+  }
+  return null
+}
+function chatOf (message, at = 0) {
+  const end = message.indexOf('</turbo-stream>', at)
+  const text = message.slice(at, end < 0 ? message.length : end)
+  const chatId = pingAttr(text, ['chat-id', 'conversation-id', 'bot-session-id'])
+  const botId = pingAttr(text, ['bot-id'])
+  return chatId || botId ? { chatId, botId } : null
+}
+
 // One frame from the server → what to do about it.
-//   welcome | ping | confirm | reject | refetch | disconnect | ignore
+//   welcome | ping | confirm | reject | refetch | threads | chat | disconnect | ignore
 function classify (data, streamName) {
   let frame
   try {
@@ -80,8 +105,11 @@ function classify (data, streamName) {
   const message = typeof frame.message === 'string' ? frame.message : ''
   const ping = WIDGET_PING.exec(message)
   if (!ping) return { kind: 'ignore' }
-  if (ping[1] === 'threads') return { kind: 'threads' }
-  return ping[1] ? { kind: 'refetch', reason: ping[1] } : { kind: 'refetch' }
+  const chat = chatOf(message, ping.index)
+  const named = chat ? { chat } : {}
+  if (ping[1] === 'threads') return { kind: 'threads', ...named }
+  if (ping[1] === 'chat') return { kind: 'chat', ...named }
+  return ping[1] ? { kind: 'refetch', reason: ping[1], ...named } : { kind: 'refetch', ...named }
 }
 
 // 1s, 2s, 4s … capped at 30s, with ±20% jitter so a fleet of desktops
@@ -91,10 +119,10 @@ function backoff (attempt, random = Math.random) {
   return Math.round(base * (0.8 + random() * 0.4))
 }
 
-// createCable({ WebSocketImpl, getCookieHeader, onRefetch, onThreads }) → { setStream,
+// createCable({ WebSocketImpl, getCookieHeader, onRefetch, onThreads, onChat }) → { setStream,
 // stop, state }. setStream(name) (re)subscribes when the name changes — a
 // workspace switch or a new session — and null closes the socket.
-function createCable ({ WebSocketImpl, getCookieHeader, onRefetch, onThreads = () => {}, timers = { setTimeout, clearTimeout }, random = Math.random }) {
+function createCable ({ WebSocketImpl, getCookieHeader, onRefetch, onThreads = () => {}, onChat = () => {}, timers = { setTimeout, clearTimeout }, random = Math.random }) {
   let streamName = null
   let socket = null
   let attempt = 0
@@ -143,6 +171,11 @@ function createCable ({ WebSocketImpl, getCookieHeader, onRefetch, onThreads = (
     }, REFETCH_DEBOUNCE_MS)
   }
 
+  // Any ping may mean a message: the open chats refetch (main.js).
+  function chatPing ({ reason = null, chatId = null, botId = null }) {
+    try { onChat({ reason, chatId, botId }) } catch {}
+  }
+
   async function connect () {
     if (stopped || !streamName) return
     close()
@@ -170,9 +203,13 @@ function createCable ({ WebSocketImpl, getCookieHeader, onRefetch, onThreads = (
         status = 'live'
         // Whatever changed while we were away.
         refetchSoon()
+        chatPing({ reason: 'connected' })
       }
       if (action.kind === 'refetch') refetchSoon()
       if (action.kind === 'threads') onThreads()
+      if (action.kind === 'refetch' || action.kind === 'threads' || action.kind === 'chat') {
+        chatPing({ reason: action.kind === 'refetch' ? action.reason || null : action.kind, ...(action.chat || {}) })
+      }
       if (action.kind === 'reject') {
         // A stream name the server no longer accepts (signed out, rotated):
         // wait for the next widget.json to bring a fresh one.
