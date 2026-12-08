@@ -398,3 +398,72 @@ pageTest('a streaming reply is shown as it arrives: one line that grows in place
   assert.equal(await page.evaluate(() => window.__line === document.querySelector('.compose-line.is-reply')), true)
   assert.equal(await page.locator('.compose-line.is-reply[data-streaming]').count(), 0)
 })
+
+// Chat parity with the dock's quick chat (widget.css .message): 14px/20px
+// type, 8px 12px padding; the island's bubbles 85% wide at most (the dock's
+// 75%), a code block or a table the full width; runs marked with the classes
+// chat-format.js gives the dock; the error row red and not a bubble.
+const PARITY = [
+  { id: '1', role: 'user', body: 'What is in the plan?' },
+  { id: '2', role: 'user', body: 'And who reviews it?' },
+  { id: '3', role: 'assistant', body: 'Ship Tuesday.' },
+  { id: '4', role: 'assistant', body: 'A long answer that goes on and on so the bubble reaches its widest, well past what fits on a single line of the island.' },
+]
+const widthShare = (page, sel) => page.evaluate((sel) => {
+  const box = document.querySelector('[data-role="lines"]')
+  const node = [...document.querySelectorAll(sel)].pop()
+  return node.getBoundingClientRect().width / box.clientWidth
+}, sel)
+
+pageTest('parity: 14px/20px type and 8px 12px padding, as the dock', async (page) => {
+  await open(page, { ...COMPOSER, history: PARITY })
+  await page.clock.runFor(1500)
+  for (const sel of ['.compose-line.is-mine', '.compose-line.is-theirs']) {
+    assert.equal(await cs(page, sel, 'fontSize'), '14px', sel)
+    assert.equal(await cs(page, sel, 'lineHeight'), '20px', sel)
+    assert.equal(await cs(page, sel, 'padding'), '8px 12px', sel)
+  }
+})
+
+pageTest('parity: bubbles 85% wide at most; a code block or a table reply takes the full width', async (page) => {
+  await open(page, { ...COMPOSER, history: PARITY })
+  await page.clock.runFor(1500)
+  const share = await widthShare(page, '.compose-line.is-theirs')
+  assert.ok(share > 0.8 && share <= 0.85, `a long bubble stops at 85% (${share.toFixed(3)})`)
+  const code = 'Here it is:\n```js\nconst plan = ["ship Tuesday", "announce Wednesday", "review Friday", "retro Monday"]\n```'
+  const table = '| Day | What | Who |\n|---|---|---|\n| Tue | Ship the launch build | Ada and the release crew |'
+  for (const body of [code, table]) {
+    await page.evaluate(({ c, body }) => window.__cma.composer({ ...c, sent: { body: 'Show me' }, reply: { id: 'r-' + body.length, body, streaming: true } }), { c: { ...COMPOSER, history: PARITY }, body })
+    assert.equal(await page.locator('.compose-line.is-reply.is-rich').count(), 1)
+    const wide = await widthShare(page, '.compose-line.is-reply')
+    assert.ok(wide > 0.9, `uncapped by the bubble width (${wide.toFixed(3)})`)
+  }
+  // Plain text with a pipe in it is not a table.
+  await page.evaluate((c) => window.__cma.composer({ ...c, sent: { body: 'Show me' }, reply: { id: 'r-plain', body: 'Use a | b here', streaming: true } }), { ...COMPOSER, history: PARITY })
+  assert.equal(await page.locator('.compose-line.is-reply.is-rich').count(), 0)
+})
+
+pageTest('parity: runs marked as the dock marks them — joined corners, the tail on the last of a run', async (page) => {
+  await open(page, { ...COMPOSER, history: PARITY })
+  await page.clock.runFor(1500)
+  const marks = await page.locator('.compose-line').evaluateAll((ns) => ns.map((n) => [n.classList.contains('is-group-start'), n.classList.contains('is-group-end'), getComputedStyle(n, '::after').content !== 'none']))
+  assert.deepEqual(marks, [[true, false, false], [false, true, true], [true, false, false], [false, true, true]])
+  assert.equal(await cs(page, '.compose-line.is-mine', 'borderBottomRightRadius'), '5px', 'joined within the run')
+  assert.equal(await page.locator('.compose-line.is-mine').nth(1).evaluate((n) => getComputedStyle(n).borderBottomRightRadius), '0px', 'square under the tail')
+  assert.equal(await page.locator('.compose-line.is-theirs').first().evaluate((n) => getComputedStyle(n).marginTop), '8px', '12px on a change of speaker')
+})
+
+pageTest('parity: the error row is red text outside any bubble', async (page) => {
+  await open(page, { ...COMPOSER, history: PARITY, sent: { body: 'Ship it' }, error: 'send' })
+  await page.clock.runFor(1500)
+  const err = page.locator('.compose-line.is-error')
+  assert.equal(await err.count(), 1)
+  assert.equal(await cs(page, '.compose-line.is-error', 'color'), 'rgb(255, 138, 141)')
+  assert.equal(await cs(page, '.compose-line.is-error', 'backgroundColor'), 'rgba(0, 0, 0, 0)', 'no bubble fill')
+  assert.equal(await cs(page, '.compose-line.is-error', 'borderTopLeftRadius'), '0px')
+  assert.equal(await cs(page, '.compose-line.is-error', 'paddingLeft'), '0px')
+  assert.equal(await err.evaluate((n) => getComputedStyle(n, '::after').content), 'none', 'no tail')
+  assert.equal(await err.evaluate((n) => n.classList.contains('is-group-start') || n.classList.contains('is-group-end')), false)
+  // The sent bubble before it still ends its run with the tail.
+  assert.equal(await page.locator('.compose-line.is-sent').evaluate((n) => n.classList.contains('is-group-end')), true)
+})
