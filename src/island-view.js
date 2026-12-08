@@ -798,6 +798,30 @@
 
   const line = (className, text) => el('p', className, text)
 
+  // A reply with a code block (a ``` fence) or a table (a | row over a
+  // |---| rule) takes the lines' full width, not the bubble's 85%.
+  const RICH = /(^|\n)\s*```|^\s*\|.*\|\s*\n\s*\|[\s:|-]*-[\s:|-]*\|\s*$/m
+  const isRich = (text) => RICH.test(String(text || ''))
+  // Runs, as chat-format.js marks the dock's bubbles: is-group-start on the
+  // first bubble of a speaker's run, is-group-end on its last (the tail).
+  // The typing bubble and the error row are not bubbles of a run.
+  const SIDE = { 'is-mine': 'user', 'is-sent': 'user', 'is-theirs': 'assistant', 'is-reply': 'assistant' }
+  const sideOf = (node) => { for (const c of node.classList) if (SIDE[c]) return SIDE[c]; return null }
+  function markRuns (nodes, replyBody) {
+    let prev = null
+    for (const node of nodes) {
+      const side = sideOf(node)
+      if (!side) { prev = null; continue }
+      // The reply by its whole text: one being revealed is still short.
+      node.classList.toggle('is-rich', isRich(node === replyEl && replyBody != null ? replyBody : node.textContent))
+      const start = !prev || sideOf(prev) !== side
+      node.classList.toggle('is-group-start', start)
+      node.classList.add('is-group-end')
+      if (prev && !start) prev.classList.remove('is-group-end')
+      prev = node
+    }
+  }
+
   // A long reply scrolls inside the lines area (island.css): keep the newest
   // words in view while it is written, unless the user has scrolled up.
   function followReply () {
@@ -944,6 +968,7 @@
       }
     }
     if (cv.error && COMPOSE_ERRORS[cv.error]) nodes.push(line('compose-line is-error', COMPOSE_ERRORS[cv.error]))
+    markRuns(nodes, cv.sent && cv.reply ? cv.reply.body : null)
     composeEls.lines.replaceChildren(...nodes)
     // Newest at the bottom, in view: whenever the session gains a message
     // (or is reset) the box goes back to the end; otherwise a reader who

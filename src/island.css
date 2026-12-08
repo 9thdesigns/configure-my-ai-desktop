@@ -441,6 +441,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   --bubble-reply-bg: var(--bubble-bot-bg);
   --bubble-radius: 18px;
   --bubble-radius-grouped: 5px;
+  --bubble-pad-x: 12px;
+  --bubble-pad-y: 8px;
   --bubble-tail-w: 8px;
   --typing-dot-size: 15px;
   --typing-dot-gap: 5px;
@@ -463,8 +465,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   flex-direction: column;
   gap: 6px;
   font-family: var(--chat-font-family);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--chat-font-size);
+  line-height: var(--chat-line-height);
   color: var(--chat-muted);
   -webkit-user-select: text;
   user-select: text;
@@ -497,14 +499,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
    Manager's on the left in the received grey; 4px apart in a run, 12px on a
    change of speaker, the inner corners joined (5px) while a run goes on, and
    the tail (a masked ::after in the bubble's fill, in an 8px margin every
-   bubble keeps) on the last of a run, whose corner on that side goes square. */
+   bubble keeps) on the last of a run, whose corner on that side goes square.
+   Runs are marked by island-view.js (is-group-start / is-group-end, the
+   classes chat-format.js gives the dock's bubbles). 85% wide at most (the
+   dock keeps 75%); a reply with a code block or a table takes the full width. */
 .compose-lines { gap: 4px; }
 .compose-line { position: relative; margin: 0; display: block; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--chat-ink); }
 .compose-line:is(.is-sent, .is-mine, .is-reply, .is-theirs) {
   max-width: calc(85% - var(--bubble-tail-w));
-  padding: 6px 12px;
+  padding: var(--bubble-pad-y) var(--bubble-pad-x);
   border-radius: var(--bubble-radius);
 }
+.compose-line:is(.is-sent, .is-mine, .is-reply, .is-theirs).is-rich { max-width: calc(100% - var(--bubble-tail-w)); }
 .compose-line:is(.is-sent, .is-mine) {
   align-self: flex-end;
   margin-right: var(--bubble-tail-w);
@@ -518,18 +524,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
   color: var(--chat-ink);
 }
 /* A change of speaker: 12px (the 4px gap and 8px more). */
-.compose-line:is(.is-sent, .is-mine) + :is(.is-reply, .is-theirs, .compose-typing),
-:is(.is-reply, .is-theirs) + .compose-line:is(.is-sent, .is-mine) { margin-top: 8px; }
+.compose-line.is-group-end + .compose-line.is-group-start,
+.compose-line:is(.is-sent, .is-mine) + .compose-typing { margin-top: 8px; }
 /* Joined corners within a run. */
-.compose-line:is(.is-sent, .is-mine) + .compose-line:is(.is-sent, .is-mine) { border-top-right-radius: var(--bubble-radius-grouped); }
-.compose-line:is(.is-sent, .is-mine):has(+ .compose-line:is(.is-sent, .is-mine)) { border-bottom-right-radius: var(--bubble-radius-grouped); }
-.compose-line:is(.is-reply, .is-theirs) + .compose-line:is(.is-reply, .is-theirs) { border-top-left-radius: var(--bubble-radius-grouped); }
-.compose-line:is(.is-reply, .is-theirs):has(+ .compose-line:is(.is-reply, .is-theirs)) { border-bottom-left-radius: var(--bubble-radius-grouped); }
+.compose-line:is(.is-sent, .is-mine):not(.is-group-start) { border-top-right-radius: var(--bubble-radius-grouped); }
+.compose-line:is(.is-sent, .is-mine):not(.is-group-end) { border-bottom-right-radius: var(--bubble-radius-grouped); }
+.compose-line:is(.is-reply, .is-theirs):not(.is-group-start) { border-top-left-radius: var(--bubble-radius-grouped); }
+.compose-line:is(.is-reply, .is-theirs):not(.is-group-end) { border-bottom-left-radius: var(--bubble-radius-grouped); }
 /* The last of a run: the tail. */
-.compose-line:is(.is-sent, .is-mine):not(:has(+ .compose-line:is(.is-sent, .is-mine))) { border-bottom-right-radius: 0; }
-.compose-line:is(.is-reply, .is-theirs):not(:has(+ .compose-line:is(.is-reply, .is-theirs))) { border-bottom-left-radius: 0; }
-.compose-line:is(.is-sent, .is-mine):not(:has(+ .compose-line:is(.is-sent, .is-mine)))::after,
-.compose-line:is(.is-reply, .is-theirs):not(:has(+ .compose-line:is(.is-reply, .is-theirs)))::after,
+.compose-line:is(.is-sent, .is-mine).is-group-end { border-bottom-right-radius: 0; }
+.compose-line:is(.is-reply, .is-theirs).is-group-end { border-bottom-left-radius: 0; }
+.compose-line:is(.is-sent, .is-mine).is-group-end::after,
+.compose-line:is(.is-reply, .is-theirs).is-group-end::after,
 .compose-typing::after {
   content: "";
   position: absolute;
@@ -538,12 +544,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   height: 16px;
   background: inherit;
 }
-.compose-line:is(.is-sent, .is-mine):not(:has(+ .compose-line:is(.is-sent, .is-mine)))::after {
+.compose-line:is(.is-sent, .is-mine).is-group-end::after {
   right: calc(-1 * var(--bubble-tail-w));
   -webkit-mask: radial-gradient(100% 85% at 100% 0, #0000 97%, #000 100%);
           mask: radial-gradient(100% 85% at 100% 0, #0000 97%, #000 100%);
 }
-.compose-line:is(.is-reply, .is-theirs):not(:has(+ .compose-line:is(.is-reply, .is-theirs)))::after,
+.compose-line:is(.is-reply, .is-theirs).is-group-end::after,
 .compose-typing::after {
   left: calc(-1 * var(--bubble-tail-w));
   -webkit-mask: radial-gradient(100% 85% at 0 0, #0000 97%, #000 100%);
