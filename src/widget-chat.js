@@ -58,6 +58,8 @@ const ROLES = Object.freeze(['user', 'assistant', 'system'])
 const PENDING_KINDS = Object.freeze(['question', 'approval'])
 const DECISIONS = Object.freeze(['approve', 'decline'])
 const MAX_RUNNING = 20
+// The server's request id format (OptimisticSend::FORMAT).
+const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/
 const MAX_WORK_TITLE = 80
 // The turn in flight (`working`): its live line and its newest MAX_STEPS
 // steps, each cut to MAX_STEP_LABEL, and the model's name to MAX_MODEL. chat-format.js
@@ -224,17 +226,22 @@ function conversationFrom (input, expectedBotId) {
 // holding for this bot (screen-share.js attachmentPayload), and with one the
 // text may be empty ("here's my screen"). `newThread` (the island's "New
 // session", Manager only) asks the server for a new thread instead of the
-// latest; a pinned conversation wins over it.
-function composeFrom (input, { attachment = null, conversationId = null, newThread = false } = {}) {
+// latest; a pinned conversation wins over it. `requestId` (main's, one per
+// send and the same when the same words are sent again after a failure)
+// rides as `request_id`: the server answers a repeat with the thread and
+// message the first POST made, so a send whose answer was lost never makes
+// a second thread (Manager::Turn).
+function composeFrom (input, { attachment = null, conversationId = null, newThread = false, requestId = null } = {}) {
   if (!input || typeof input !== 'object') return null
   const botId = validId(input.bot_id)
   const body = cleanBody(input.body, MAX_COMPOSE)
   if (!botId || (!body && !attachment)) return null
   const fresh = newThread === true && !validId(conversationId) ? { new_thread: true } : {}
+  const once = typeof requestId === 'string' && REQUEST_ID.test(requestId) ? { request_id: requestId } : {}
   return {
     botId,
     path: botPath(botId, 'messages'),
-    body: pinTo(attachment ? { body, attachments: [attachment], ...fresh } : { body, ...fresh }, conversationId),
+    body: pinTo(attachment ? { body, attachments: [attachment], ...fresh, ...once } : { body, ...fresh, ...once }, conversationId),
     // An upload of a few MB needs longer than a text reply.
     ...(attachment ? { timeoutMs: ATTACHMENT_TIMEOUT_MS } : {}),
   }

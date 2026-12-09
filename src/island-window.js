@@ -22,6 +22,7 @@
 // is the Electron half.
 
 const path = require('node:path')
+const crypto = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 const { validId, focusedBot, dockBots, botById } = require('./widget-state')
 const { pendingFromState } = require('./widget-chat')
@@ -388,6 +389,11 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   // sent line with the typing dots under it, so the island never sits blank
   // between Enter and the server's answer. Null once it has answered.
   let pendingSend = null
+  // The send that failed (its words, whether it was a new thread, its
+  // request id): sending the same words again reuses the id, so the server
+  // answers with what the first POST made if it did land — never a second
+  // thread for one message.
+  let failedSend = null
   let composeError = null
   let replyTimer = null
   let replyDeadline = 0
@@ -1187,9 +1193,12 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     pendingSend = String(body || 'Shared my screen').trim()
     pushComposer()
     const input = { bot_id: composer.MANAGER_ID, body }
-    const options = { ...(attachment ? { attachment } : {}), ...(managerFresh ? { newThread: true } : {}) }
-    const conversation = await Promise.resolve(Object.keys(options).length ? feed?.sendMessage?.(input, options) : feed?.sendMessage?.(input)).catch(() => null)
+    const again = failedSend && failedSend.body === body && failedSend.fresh === managerFresh
+    const requestId = again ? failedSend.id : crypto.randomUUID()
+    const options = { ...(attachment ? { attachment } : {}), ...(managerFresh ? { newThread: true } : {}), requestId }
+    const conversation = await Promise.resolve(feed?.sendMessage?.(input, options)).catch(() => null)
     pendingSend = null
+    failedSend = null
     if (conversation && conversation.attachment_error) {
       screenShare.discard(composer.MANAGER_ID)
       attachedShot = null
@@ -1198,6 +1207,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       return false
     }
     if (!conversation || !Array.isArray(conversation.messages)) {
+      failedSend = { body, fresh: managerFresh, id: requestId }
       composeError = 'send'
       pushComposer()
       return false
