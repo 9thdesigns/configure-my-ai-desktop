@@ -47,6 +47,7 @@
 const { validId, cleanText, validAppUrl, validOptions, botById, stateLabel } = require('./widget-state')
 const { isAppAssetUrl } = require('./url-policy')
 const { baseName, mimeFor, isImage } = require('./chat-attachments')
+const directives = require('./chat-directives')
 
 const MESSAGE_LIMIT = 20
 // The server's ceiling for ?limit= (Desktop::WidgetConversation::MAX_LIMIT).
@@ -111,6 +112,8 @@ function cleanBody (value, max) {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }
 
+const stripTags = (value) => (typeof value === 'string' ? directives.strip(value) : value)
+
 function validTime (value) {
   if (typeof value !== 'string' || value.length > 40) return null
   const t = Date.parse(value)
@@ -148,9 +151,13 @@ function validMessage (input) {
   const screenshot = attachments.some((a) => a.kind === 'screenshot')
   // A screenshot sent with no words still shows as a bubble; files with no
   // words are their cards alone.
-  const body = cleanBody(input.body, MAX_BODY) || (screenshot && attachments.length === 1 ? SCREENSHOT_ONLY_BODY : '')
+  const role = ROLES.includes(input.role) ? input.role : 'assistant'
+  // The Manager's action tags (<open_chat … />) never reach a bubble
+  // (chat-directives.js); what the user typed is shown as typed.
+  const raw = role === 'user' || typeof input.body !== 'string' ? input.body : directives.strip(input.body)
+  const body = cleanBody(raw, MAX_BODY) || (screenshot && attachments.length === 1 ? SCREENSHOT_ONLY_BODY : '')
   if (!id || (!body && !attachments.length)) return null
-  const message = { id, role: ROLES.includes(input.role) ? input.role : 'assistant', body, created_at: validTime(input.created_at) }
+  const message = { id, role, body, created_at: validTime(input.created_at) }
   if (!attachments.length) return message
   return screenshot ? { ...message, screenshot: true, attachments } : { ...message, attachments }
 }
@@ -182,8 +189,8 @@ function validPending (input) {
   return {
     id,
     kind: input.kind,
-    prompt: cleanBody(input.prompt, MAX_PROMPT) || (question ? 'Question' : 'Approve this?'),
-    detail: cleanBody(input.detail, MAX_PROMPT),
+    prompt: cleanBody(stripTags(input.prompt), MAX_PROMPT) || (question ? 'Question' : 'Approve this?'),
+    detail: cleanBody(stripTags(input.detail), MAX_PROMPT),
     options: question ? validOptions(input.options) : [],
     allow_other: question && input.allow_other !== false,
     multiple: question && input.multiple === true,

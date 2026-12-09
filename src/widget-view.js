@@ -64,6 +64,7 @@
   const trayEl = $('[data-role="tray"]', popover)
   const md = window.ChatMarkdown
   const att = window.ChatAttachments
+  const directives = window.ChatDirectives
   const mdOptions = { onCopy: (text) => api.copy && api.copy(text), onLink: (href) => api.openLink && api.openLink(href) }
   const openAttachment = (url) => api.openAttachment && api.openAttachment(url)
 
@@ -1301,10 +1302,13 @@
       return
     }
     const files = Array.isArray(item.attachments) && item.attachments.length ? item.attachments : null
-    const shape = item.role !== 'system' && !item.screenshot && !files ? format.bubbleShape(item.body) : null
-    const rich = Boolean(item.role !== 'user' && md && md.hasMarkdown(item.body))
+    // A bot's action tags (<open_chat … />) never show, even from an older
+    // server (chat-directives.js; main takes them out first too).
+    const body = item.role !== 'user' && directives ? directives.strip(item.body) : item.body
+    const shape = item.role !== 'system' && !item.screenshot && !files ? format.bubbleShape(body) : null
+    const rich = Boolean(item.role !== 'user' && md && md.hasMarkdown(body))
     setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot', shape && `is-${shape}`, rich && 'is-md', files && 'has-attachments'].filter(Boolean).join(' '))
-    paintBody(row, item.body, files, rich)
+    paintBody(row, body, files, rich)
   }
 
   // A bubble's words and attachments. A reply with markdown is drawn by

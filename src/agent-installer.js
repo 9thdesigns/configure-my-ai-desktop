@@ -12,9 +12,10 @@
 //                                      Node 20 or newer: the official build
 //                                      from nodejs.org, checked against its
 //                                      published SHA-256
-//   ~/.configure-my-ai/npm/            npm's global prefix for the companion
-//                                      and the coding CLIs it installs later,
-//                                      so neither ever needs sudo
+//   ~/.configure-my-ai/npm/            npm's global prefix: the companion is
+//                                      unpacked where npm would put it, and
+//                                      the coding CLIs it installs later go
+//                                      here too, so neither ever needs sudo
 //   ~/.configure-my-ai/bin/cma-agent   a small launcher with the PATH above
 //   ~/.configure-my-ai/logs/agent.log  what the companion prints
 //   ~/.configure-my-ai/desktop-install.json   what this module put where
@@ -24,9 +25,17 @@
 // (~/.config/systemd/user). Windows is behind the platform check below: the
 // page offers the terminal steps there.
 //
-// Running it again is safe: it re-checks Node, reinstalls the newest
-// companion over the old one, rewrites the launcher and the login item, and
-// pairs again with the fresh code. Uninstall removes all of the above except
+// Nothing downloaded is used before it is checked. Node.js is checked against
+// nodejs.org's published SHA-256. The companion is one pinned commit of its
+// public mirror, and what the archive unpacks to is checked, file by file,
+// against the digest written down here (AGENT_PIN) before any of it runs:
+// npm is never asked to fetch or run anything, so no install script runs
+// either.
+//
+// Running it again is safe: it re-checks Node, puts the pinned companion back
+// (unless the companion has since updated itself to a newer one, which is
+// kept), rewrites the launcher and the login item, and pairs again with the
+// fresh code. Uninstall removes all of the above except
 // the sign-in profiles, which belong to the coding CLIs, not to us.
 //
 // The commands are written out here, never taken from the page: the page
@@ -52,10 +61,25 @@ const NODE_MIN_MAJOR = 20
 // "latest" so a bad release upstream cannot reach a setup; bumped by hand.
 const NODE_VERSION = 'v24.23.0'
 const NODE_DIST = 'https://nodejs.org/dist'
-// The companion's public mirror, as a tarball: npm installs it without git,
-// which a Mac without the Xcode tools does not have.
-const AGENT_TARBALL = 'https://github.com/9thdesigns/cma-agent/archive/HEAD.tar.gz'
+// The companion, pinned: one commit of its public mirror, and the digest of
+// the files that commit unpacks to (treeDigest below). It used to be
+// `npm install -g …/archive/HEAD.tar.gz`: whatever the branch held that
+// minute, unchecked, with npm free to run its install scripts. Bumped by
+// hand, all three together; the companion updates itself from the Devices
+// page after that.
+//
+// The digest is of the unpacked files (paths and contents), not of the
+// .tar.gz: GitHub builds these archives on request and does not promise the
+// same compressed bytes twice, while the files of a commit cannot change.
+const AGENT_PIN = Object.freeze({
+  commit: '74f3fafbc936f1b6d3643aad6c36b440c45e0842',
+  version: '0.33.0',
+  treeSha256: 'e8dd6086454de2ff5dbb4d49809511cc5ca22e9cbb474f502e98bf6d4ee63ae9',
+})
+const AGENT_TARBALL = `https://github.com/9thdesigns/cma-agent/archive/${AGENT_PIN.commit}.tar.gz`
 const AGENT_PACKAGE = '@configuremyai/cma-agent'
+// An archive bigger than this is not the companion (it is under 1 MB).
+const AGENT_MAX_BYTES = 20 * 1024 * 1024
 const LAUNCHD_LABEL = 'com.configuremyai.cma-agent'
 const SYSTEMD_UNIT = 'cma-agent.service'
 // XXXX-XXXX from the server; the dash is optional, the companion accepts both.
@@ -126,6 +150,7 @@ function paths (home) {
     log: path.join(root, 'logs', 'agent.log'),
     state: path.join(root, 'desktop-install.json'),
     config: path.join(root, 'config.json'),
+    agentDir: path.join(root, 'npm', 'lib', 'node_modules', '@configuremyai', 'cma-agent'),
     agentMain: path.join(root, 'npm', 'lib', 'node_modules', '@configuremyai', 'cma-agent', 'bin', 'cma-agent.js'),
     agentPackage: path.join(root, 'npm', 'lib', 'node_modules', '@configuremyai', 'cma-agent', 'package.json'),
     plist: path.join(home, 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`),
@@ -162,6 +187,39 @@ function shasumFor (shasums, fileName) {
     if (name === fileName && /^[a-f0-9]{64}$/.test(sum || '')) return sum
   }
   return null
+}
+
+// One SHA-256 for a folder: every file's path and contents, in a fixed order.
+// Anything that is not a plain file or a folder (a symlink, a device) has no
+// place in the companion and is refused outright, so a link cannot stand in
+// for a file that was checked. File modes and dates are left out: they differ
+// by who made the archive and by OS, and the companion is started through
+// Node, never by its own executable bit.
+async function treeDigest (dir, fs = fsp) {
+  const lines = []
+  async function walk (abs, rel) {
+    const entries = await fs.readdir(abs, { withFileTypes: true })
+    for (const entry of entries) {
+      const childAbs = path.join(abs, entry.name)
+      const childRel = rel ? `${rel}/${entry.name}` : entry.name
+      if (entry.isDirectory()) await walk(childAbs, childRel)
+      else if (entry.isFile()) lines.push(`${crypto.createHash('sha256').update(await fs.readFile(childAbs)).digest('hex')}  ${childRel}`)
+      else throw new Error(`unexpected entry: ${childRel}`)
+    }
+  }
+  await walk(dir, '')
+  lines.sort()
+  return crypto.createHash('sha256').update(lines.join('\n')).digest('hex')
+}
+
+// Is version a newer than b? Plain x.y.z; anything else is "no".
+function newerVersion (a, b) {
+  const parse = (v) => { const m = String(v || '').match(/^(\d+)\.(\d+)\.(\d+)$/); return m ? m.slice(1).map(Number) : null }
+  const x = parse(a)
+  const y = parse(b)
+  if (!x || !y) return false
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  return false
 }
 
 // PATH for the companion: its own CLIs first, then Node, then where people's
@@ -316,6 +374,8 @@ function createAgentInstaller ({
   signInPollMs = SIGN_IN_POLL_MS,
   signInWaitMs = SIGN_IN_WAIT_MS,
   log = () => {},
+  agentPin = AGENT_PIN,
+  agentUrl = AGENT_TARBALL,
 } = {}) {
   const p = paths(home)
   let busy = null
@@ -389,14 +449,23 @@ function createAgentInstaller ({
     return null
   }
 
-  async function download (url) {
+  const NODE_SOURCE = {
+    unreachable: 'Couldn’t reach nodejs.org to download Node.js. Check your internet connection and try again — or install Node.js 20 or newer from nodejs.org.',
+    refused: (status) => `nodejs.org answered ${status}. Install Node.js 20 or newer from nodejs.org, then try again.`,
+  }
+  const AGENT_SOURCE = {
+    unreachable: 'Couldn’t reach github.com to download cma-agent. Check your internet connection and try again.',
+    refused: (status) => `github.com answered ${status} for the cma-agent download. Try again in a minute.`,
+  }
+
+  async function download (url, source = NODE_SOURCE) {
     let response
     try {
       response = await fetch(url)
     } catch {
-      throw new Error('Couldn’t reach nodejs.org to download Node.js. Check your internet connection and try again — or install Node.js 20 or newer from nodejs.org.')
+      throw new Error(source.unreachable)
     }
-    if (!response.ok) throw new Error(`nodejs.org answered ${response.status}. Install Node.js 20 or newer from nodejs.org, then try again.`)
+    if (!response.ok) throw new Error(source.refused(response.status))
     return Buffer.from(await response.arrayBuffer())
   }
 
@@ -432,30 +501,53 @@ function createAgentInstaller ({
     return { bin, version: version.trim(), source: 'bundled' }
   }
 
-  function agentEnv (node, shellPath) {
-    return {
-      ...process.env,
-      PATH: agentPath({ home, nodeBin: node.bin, npmPrefix: p.npmPrefix, shellPath }),
-      NPM_CONFIG_PREFIX: p.npmPrefix,
-      CMA_AGENT_INSTALLED_BY: 'desktop',
+  // The pinned companion: downloaded, unpacked beside where it will live,
+  // checked against the digest, and only then moved into place. A download
+  // that does not match is deleted and nothing of it is ever run.
+  async function installAgent (say) {
+    const current = await readJson(p.agentPackage)
+    if (current && current.name === AGENT_PACKAGE && newerVersion(current.version, agentPin.version)) {
+      // The companion updated itself since (Devices → Update): keep it.
+      say(`Keeping cma-agent ${current.version}…`)
+      return { version: current.version, verified: false }
     }
-  }
 
-  async function installAgent (node, shellPath, say) {
-    say('Installing cma-agent…')
-    await fs.mkdir(p.npmPrefix, { recursive: true })
-    const npm = path.join(node.bin, 'npm')
-    const args = ['install', '-g', '--prefix', p.npmPrefix, '--no-fund', '--no-audit', '--loglevel=error', AGENT_TARBALL]
-    let result
+    say('Downloading cma-agent…')
+    const archive = await download(agentUrl, AGENT_SOURCE)
+    if (archive.length > AGENT_MAX_BYTES) throw new Error('The cma-agent download wasn’t what this app expects, so it wasn’t used. Try again.')
+
+    say('Checking cma-agent…')
+    const staging = `${p.agentDir}.new`
+    const tmp = path.join(p.root, 'cma-agent.tar.gz.download')
+    await fs.rm(staging, { recursive: true, force: true })
+    await fs.mkdir(staging, { recursive: true })
+    await fs.writeFile(tmp, archive)
     try {
-      result = await run(npm, args, { env: agentEnv(node, shellPath), onLine: say })
-    } catch {
-      throw new Error('npm didn’t start. Install Node.js 20 or newer from nodejs.org, then try again.')
+      const { code, tail } = await run('tar', ['-xzf', tmp, '-C', staging, '--strip-components=1'], { timeoutMs: 120000 })
+      if (code !== 0) throw new Error(failureLine(tail, 'Couldn’t unpack cma-agent'))
+      const actual = await treeDigest(staging, fs).catch(() => null)
+      const pkg = await readJson(path.join(staging, 'package.json'))
+      if (actual !== agentPin.treeSha256 || !pkg || pkg.name !== AGENT_PACKAGE) {
+        log(`cma-agent digest mismatch: expected ${agentPin.treeSha256}, got ${actual}`)
+        throw new Error('The cma-agent download didn’t match what this app expects, so it wasn’t used. Try again — or update Configure My AI.')
+      }
+      say('Installing cma-agent…')
+      await fs.rm(p.agentDir, { recursive: true, force: true })
+      await fs.rename(staging, p.agentDir)
+    } finally {
+      await fs.rm(tmp, { force: true })
+      await fs.rm(staging, { recursive: true, force: true })
     }
-    if (result.code !== 0) throw new Error(failureLine(result.tail, 'cma-agent didn’t install'))
+    // `cma-agent` on the companion's own PATH, as npm would have left it.
+    const link = path.join(p.npmPrefix, 'bin', 'cma-agent')
+    try {
+      await fs.mkdir(path.dirname(link), { recursive: true })
+      await fs.rm(link, { force: true })
+      await fs.symlink(path.join('..', 'lib', 'node_modules', '@configuremyai', 'cma-agent', 'bin', 'cma-agent.js'), link)
+      await fs.chmod(p.agentMain, 0o755)
+    } catch {}
     const pkg = await readJson(p.agentPackage)
-    if (!pkg || pkg.name !== AGENT_PACKAGE) throw new Error('cma-agent installed, but its files aren’t where they should be. Try again.')
-    return pkg.version
+    return { version: pkg.version, verified: true }
   }
 
   async function writeLauncher (node, shellPath) {
@@ -602,12 +694,19 @@ function createAgentInstaller ({
       say('Looking for Node.js…')
       const shellPath = await loginShellPath()
       const node = (await findNode(shellPath)) || (await installNode(say))
-      const agentVersion = await installAgent(node, shellPath, say)
+      const agent = await installAgent(say)
       await writeLauncher(node, shellPath)
       await pairWith(pairing, say)
       const service = await startService(say)
       await fs.writeFile(p.state, JSON.stringify({
-        version: 1, installedAt: new Date().toISOString(), agentVersion, service, node: { source: node.source, version: node.version, bin: node.bin },
+        version: 1,
+        installedAt: new Date().toISOString(),
+        agentVersion: agent.version,
+        // What was checked: the pinned commit and its digest, or nothing when
+        // a newer self-updated companion was kept.
+        agent: agent.verified ? { commit: agentPin.commit, treeSha256: agentPin.treeSha256 } : null,
+        service,
+        node: { source: node.source, version: node.version, bin: node.bin },
       }, null, 2), { mode: 0o600 })
       say('Done.')
     }).then(status)
@@ -740,6 +839,8 @@ module.exports = {
   nodeCandidates,
   nodeDistName,
   shasumFor,
+  treeDigest,
+  newerVersion,
   agentPath,
   launcherScript,
   launchdPlist,
@@ -747,5 +848,6 @@ module.exports = {
   paths,
   NODE_VERSION,
   AGENT_TARBALL,
+  AGENT_PIN,
   LAUNCHD_LABEL,
 }
