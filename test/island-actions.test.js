@@ -310,7 +310,7 @@ test('Attach file: the user\'s pick stays here; the message names its place; Sho
   assert.deepEqual(t.shown, [file])
   await t.ipc.emit('cma-island:send', t.win, 'Summarise this')
   assert.equal(t.sends[0][0].body, `Summarise this\n\nAttached file: ${A.shownPath(file)}`)
-  assert.equal(t.sends[0][1], undefined, 'no upload')
+  assert.equal(t.sends[0][1].attachment, undefined, 'no upload')
   assert.equal(t.composer().attachments.file, null)
 })
 
@@ -345,7 +345,7 @@ test('a saved recording opens the composer with Show in Finder; it is never sent
   t.ipc.emit('cma-island:attachment', t.win, { op: 'reveal', what: 'saved' })
   assert.deepEqual(t.shown, ['/Users/x/Movies/Configure My AI/Voice note.webm'])
   await t.ipc.emit('cma-island:send', t.win, 'hi')
-  assert.equal(t.sends[0][1], undefined)
+  assert.equal(t.sends[0][1].attachment, undefined)
 })
 
 test('a recording the OS refused: the notice (with the settings button on macOS)', async () => {

@@ -31,6 +31,10 @@ test('paths are built from validated ids', () => {
 test('newThread (the island\'s Reset) asks for a new thread, unless a conversation is pinned', () => {
   assert.deepEqual(C.composeFrom({ bot_id: 'manager', body: 'Start over' }, { newThread: true }).body, { body: 'Start over', new_thread: true })
   assert.deepEqual(C.composeFrom({ bot_id: 'manager', body: 'Hi' }).body, { body: 'Hi' })
+  // One id per send, sent again on a retry: the server dedupes on it.
+  assert.deepEqual(C.composeFrom({ bot_id: 'manager', body: 'Hi' }, { requestId: '0b7e5a3e-1c52-4a3e-9d3b-5d1e3f6a7b8c' }).body,
+    { body: 'Hi', request_id: '0b7e5a3e-1c52-4a3e-9d3b-5d1e3f6a7b8c' })
+  assert.equal(C.composeFrom({ bot_id: 'manager', body: 'Hi' }, { requestId: 'x y<' }).body.request_id, undefined, 'junk ids are dropped')
   assert.equal(C.composeFrom({ bot_id: 'manager', body: 'Hi' }, { newThread: true, conversationId: 'abc' }).body.new_thread, undefined)
 })
 

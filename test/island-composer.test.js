@@ -237,7 +237,8 @@ test('Reset: the island empties, and the next send starts a new thread', async (
   assert.deepEqual(composer().history, [])
   assert.equal(await ipc.emit('cma-island:send', win, 'Start over'), true)
   assert.deepEqual(feed.sends.at(-1), { bot_id: 'manager', body: 'Start over' })
-  assert.deepEqual(feed.sendOptions.at(-1), { newThread: true })
+  assert.equal(feed.sendOptions.at(-1).newThread, true)
+  assert.match(feed.sendOptions.at(-1).requestId, /^[0-9a-f-]{36}$/, 'with a request id')
   assert.equal(composer().fresh, false)
 })
 
@@ -287,6 +288,25 @@ test('a send that fails after the optimistic line: no sent line, no dots, the er
   assert.deepEqual([composer().sent, composer().awaiting], [{ body: 'Hello' }, true])
   assert.equal(await sending, false)
   assert.deepEqual([composer().sent, composer().awaiting, composer().pending, composer().error], [null, false, undefined, 'send'])
+})
+
+// One message, one thread: a send whose answer was lost (it may have landed)
+// is sent again with the SAME request id, so the server answers with what the
+// first POST made; new words are a new send with a new id.
+test('the same words sent again after a failure reuse the request id; new words get a new one', async (t) => {
+  const feed = fakeFeed({ failSend: true })
+  const { ipc, win } = await start(t, { feed })
+  ipc.emit('cma-island:compose', win)
+  await flush()
+  ipc.emit('cma-island:reset', win)
+  await flush()
+  assert.equal(await ipc.emit('cma-island:send', win, 'Build me a bot'), false)
+  assert.equal(await ipc.emit('cma-island:send', win, 'Build me a bot'), false)
+  assert.equal(await ipc.emit('cma-island:send', win, 'Something else'), false)
+  const ids = feed.sendOptions.map((o) => o.requestId)
+  assert.equal(ids[0], ids[1], 'a retry is the same send')
+  assert.notEqual(ids[1], ids[2], 'new words, a new send')
+  assert.deepEqual(feed.sendOptions.map((o) => o.newThread), [true, true, true], 'still the new thread it was going to start')
 })
 
 test('junk and a closed composer send nothing', async (t) => {
