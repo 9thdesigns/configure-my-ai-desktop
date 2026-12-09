@@ -88,6 +88,17 @@ button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
 .att-name { font-size: 12.5px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .att-size { font-size: 11px; line-height: 14px; opacity: 0.65; }
 
+/* --- A reply's action cards (chat-actions.js) ------------------------------ */
+.msg-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 100%; }
+.msg-actions:first-child { margin-top: 0; }
+.action-card { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 8px 8px 12px; border: 1px solid var(--att-card-line); border-radius: 12px; background: var(--att-card-bg); }
+.action-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.action-title { font-size: 13px; line-height: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.action-subtitle { font-size: 11.5px; line-height: 15px; opacity: 0.65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.action-open { flex: none; min-height: 28px; padding: 4px 12px; border: 0; border-radius: 999px; background: var(--att-icon-bg); color: inherit; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.action-open:hover { filter: brightness(1.15); }
+.action-open:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; }
+
 /* --- The composer's tray --------------------------------------------------- */
 .attach-tray { display: flex; flex-wrap: wrap; gap: 6px; }
 .attach-tray[hidden] { display: none; }

@@ -103,7 +103,7 @@ function fakeFeed () {
   }
 }
 
-async function start ({ feed = fakeFeed(), onOpenChange } = {}) {
+async function start ({ feed = fakeFeed(), onOpenChange, links = [] } = {}) {
   const clock = { now: 1_000_000 }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cma-recents-'))
   const prefs = createPrefs({ file: path.join(dir, 'prefs.json'), platform: 'darwin' })
@@ -112,7 +112,7 @@ async function start ({ feed = fakeFeed(), onOpenChange } = {}) {
   const opened = []
   const electron = fakeElectron()
   const ipc = fakeIpc()
-  const widget = W.createWidgetController({ store, prefs, feed, getMainWindow: () => null, openBot: (id, url) => opened.push(url ? [id, url] : id), electron, platform: 'darwin', env: {}, clock: () => clock.now, onOpenChange })
+  const widget = W.createWidgetController({ store, prefs, feed, getMainWindow: () => null, openBot: (id, url) => opened.push(url ? [id, url] : id), openLink: (url) => links.push(url), electron, platform: 'darwin', env: {}, clock: () => clock.now, onOpenChange })
   widget.registerIpc(ipc)
   widget.sync()
   await tick()
@@ -500,4 +500,35 @@ test('the island hears which bot is open in the widget (its active row), only on
   ipc.emit('cma-widget:open-thread', win, { bot_id: ADA, thread_id: 't1' })
   ipc.emit('cma-widget:collapse', win)
   assert.deepEqual(seen, [ADA, null])
+})
+
+// A reply's action card in quick chat (chat-actions.js): the page sends the
+// bot and the card's id; main opens the url it validated for the chat it
+// showed. Ours in the app window, anything else in the browser.
+test('quick chat: Open on an action card goes by id to the url main validated, for the chat on screen only', async () => {
+  const { conversationFrom } = require('../src/widget-chat')
+  const feed = fakeFeed()
+  const links = []
+  feed.conversationAnswer = conversationFrom({ bot_id: ADA, session_id: 's1', messages: [
+    { id: 1, role: 'user', body: 'Status?' },
+    { id: 2, role: 'assistant', body: 'Done.', actions: [
+      { id: 31, title: 'Report', subtitle: null, state: 'done', label: 'Open', target: { kind: 'url', url: 'https://configuremyai.com/reports/31' } },
+      { id: 32, title: 'Docs', subtitle: null, state: 'done', label: 'Open', target: { kind: 'url', url: 'https://example.com/docs' } },
+    ] },
+  ] }, ADA)
+  const { ipc, win, opened } = await start({ feed, links })
+  ipc.emit('cma-widget:open', win, ADA)
+  await tick()
+  await tick()
+  const shown = sentOn(win, 'cma-widget:conversation').at(-1)
+  assert.deepEqual(shown.messages[1].actions, [{ id: '31', title: 'Report', subtitle: null, label: 'Open', app: true }, { id: '32', title: 'Docs', subtitle: null, label: 'Open', app: false }])
+  assert.doesNotMatch(JSON.stringify(win.sent), /reports\/31|example\.com/, 'no url reaches the page')
+  for (const bad of [null, 'x', { bot_id: ADA }, { bot_id: ADA, action_id: '99' }, { bot_id: MANAGER, action_id: '31' }]) ipc.emit('cma-widget:open-action', win, bad)
+  ipc.emit('cma-widget:open-action', win, { bot_id: ADA, action_id: '31' }, { url: 'https://evil.example/' })
+  assert.deepEqual([opened, links], [[], []])
+  ipc.emit('cma-widget:open-action', win, { bot_id: ADA, action_id: '32' })
+  assert.deepEqual(links, ['https://example.com/docs'])
+  ipc.emit('cma-widget:open-action', win, { bot_id: ADA, action_id: '31' })
+  assert.deepEqual(opened, [[ADA, 'https://configuremyai.com/reports/31']])
+  assert.equal(lastLayout(win).closing, true, 'the popover closes as the app opens')
 })

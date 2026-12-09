@@ -15,6 +15,7 @@
 // the shortcut choices, the lines shown, and how a reply is recognised.
 
 const directives = require('./chat-directives')
+const { rendererActions } = require('./chat-actions')
 
 const MANAGER_ID = 'manager'
 // How much of the session the island fetches and shows: its newest HISTORY
@@ -57,7 +58,10 @@ const oneLine = (text) => String(text || '').replace(/\s+/g, ' ').trim()
 const clip = (text, max = MAX_REPLY) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
 // A message's attachments (widget-chat.js validated them: names, sizes and
 // our own URLs only), kept on the line when it has any.
-const withAttachments = (line, m) => (Array.isArray(m && m.attachments) && m.attachments.length ? { ...line, attachments: m.attachments } : line)
+const withAttachments = (line, m) => withActions(Array.isArray(m && m.attachments) && m.attachments.length ? { ...line, attachments: m.attachments } : line, m)
+// A reply's action cards (chat-actions.js), without their urls: the page
+// sends back an id and main opens the url it validated.
+const withActions = (line, m) => (Array.isArray(m && m.actions) && m.actions.length ? { ...line, actions: rendererActions(m.actions) } : line)
 const messagesOf = (conversation) => (Array.isArray(conversation?.messages) ? conversation.messages : [])
 
 // Where the sent message sits in the conversation: by id, failing that the
@@ -85,7 +89,7 @@ function sessionMessages (conversation, sent = null, n = HISTORY) {
   return before
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.body === 'string')
     .map((m) => withAttachments({ id: m.id, role: m.role, body: clip(m.body.trim()) }, m))
-    .filter((m) => m.body || m.attachments)
+    .filter((m) => m.body || m.attachments || m.actions)
     .slice(-n)
 }
 
@@ -96,7 +100,7 @@ function replyTo (sent, conversation) {
   if (!sent) return null
   const at = sentIndex(sent, messages)
   if (at < 0) return null
-  const reply = messages.slice(at + 1).find((m) => m && m.role === 'assistant' && (m.body || m.attachments))
+  const reply = messages.slice(at + 1).find((m) => m && m.role === 'assistant' && (m.body || m.attachments || m.actions))
   return reply ? withAttachments({ id: reply.id, body: clip(String(reply.body || '').trim(), MAX_REPLY) }, reply) : null
 }
 
@@ -145,6 +149,19 @@ function liveReply (live) {
   return { id: String(live.id || 'live'), body: clip(body, MAX_REPLY), streaming }
 }
 
+// The reply line: the streamed one while there is one. Once it has settled,
+// it takes the action cards the conversation has for that reply (by id, or
+// the reply to what was sent: the streamed id may differ).
+function replyLine (sent, conversation, live) {
+  const settled = replyTo(sent, conversation)
+  const streamed = liveReply(live)
+  if (!streamed) return settled
+  if (streamed.streaming) return streamed
+  const same = messagesOf(conversation).find((m) => m && m.id === streamed.id && m.role === 'assistant')
+  const actions = same && Array.isArray(same.actions) && same.actions.length ? rendererActions(same.actions) : settled && settled.actions
+  return actions && actions.length ? { ...streamed, actions } : streamed
+}
+
 // What the renderer is sent about the composer.
 //   history  — the session so far ({ id, role, body }, oldest first; before
 //              the sent message, when there is one)
@@ -162,7 +179,7 @@ function composerView ({ manager, conversation, sent = null, awaiting = false, e
     history: fresh ? [] : sessionMessages(conversation, sent),
     sent: sent ? withAttachments({ body: clip(String(sent.body || '').trim()) }, sent) : null,
     awaiting: Boolean(awaiting),
-    reply: sent ? liveReply(live) || replyTo(sent, conversation) : null,
+    reply: sent ? replyLine(sent, conversation, live) : null,
     error: ['send', 'timeout'].includes(error) ? error : null,
     fresh: Boolean(fresh),
     ...(conversation && conversation.working ? { working: conversation.working } : {}),

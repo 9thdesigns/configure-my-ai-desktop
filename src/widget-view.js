@@ -65,6 +65,10 @@
   const md = window.ChatMarkdown
   const att = window.ChatAttachments
   const directives = window.ChatDirectives
+  // A reply's action cards (chat-actions.js): Open sends main the bot and the
+  // card's id (main opens the url it validated).
+  const cardsApi = window.ChatActions
+  const openAction = (id) => api.openAction && layout.botId && api.openAction(layout.botId, id)
   const mdOptions = { onCopy: (text) => api.copy && api.copy(text), onLink: (href) => api.openLink && api.openLink(href) }
   const openAttachment = (url) => api.openAttachment && api.openAttachment(url)
 
@@ -1305,10 +1309,11 @@
     // A bot's action tags (<open_chat … />) never show, even from an older
     // server (chat-directives.js; main takes them out first too).
     const body = item.role !== 'user' && directives ? directives.strip(item.body) : item.body
-    const shape = item.role !== 'system' && !item.screenshot && !files ? format.bubbleShape(body) : null
+    const actions = item.role === 'assistant' && Array.isArray(item.actions) && item.actions.length ? item.actions : null
+    const shape = item.role !== 'system' && !item.screenshot && !files && !actions ? format.bubbleShape(body) : null
     const rich = Boolean(item.role !== 'user' && md && md.hasMarkdown(body))
-    setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot', shape && `is-${shape}`, rich && 'is-md', files && 'has-attachments'].filter(Boolean).join(' '))
-    paintBody(row, body, files, rich)
+    setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot', shape && `is-${shape}`, rich && 'is-md', files && 'has-attachments', actions && 'has-actions'].filter(Boolean).join(' '))
+    paintBody(row, body, files, rich, actions)
   }
 
   // A bubble's words and attachments. A reply with markdown is drawn by
@@ -1317,14 +1322,15 @@
   // Attachments are thumbnails (click to open) and file cards, names only.
   // Redrawn only when what it shows changes.
   const bodySig = new WeakMap()
-  function paintBody (row, body, files, rich) {
-    const sig = `${rich ? 1 : 0}\u0000${body}\u0000${files ? JSON.stringify(files.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}`
+  function paintBody (row, body, files, rich, actions = null) {
+    const sig = `${rich ? 1 : 0}\u0000${body}\u0000${files ? JSON.stringify(files.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${actions ? JSON.stringify(actions) : ''}`
     if (bodySig.get(row) === sig) return
     bodySig.set(row, sig)
-    if (!rich && !files) return setRowText(row, body)
+    if (!rich && !files && !actions) return setRowText(row, body)
     const cards = files && att ? att.attachmentNodes(files, document, { onOpen: openAttachment }) : null
+    const actionCards = actions && cardsApi ? cardsApi.actionNodes(actions, document, { onOpen: openAction }) : null
     const words = rich ? [md.render(body, document, mdOptions)] : body ? [document.createTextNode(body)] : []
-    row.replaceChildren(...words, ...(cards ? [cards] : []))
+    row.replaceChildren(...words, ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []))
   }
 
   // The working row over the typing bubble (Grok Bot's): the bot's face,

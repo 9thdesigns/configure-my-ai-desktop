@@ -109,4 +109,8 @@ test('publish is origin-gated in main and validated before it is stored', () => 
   assert.match(handler.slice(0, 200), /if \(!fromAppFrame\(event\) \|\| !widgetStore\) return\n\s+widgetStore\.apply\(input, 'page', \{ origin: /)
   const unhandled = main.slice(main.indexOf("ipcMain.on('cfa:widget-command-unhandled'"))
   assert.match(unhandled.slice(0, 200), /if \(!fromAppFrame\(event\)/)
+  // The page the command was for (a recents row, an action card) is loaded
+  // only when it is ours; else the bot's own page.
+  assert.match(unhandled.slice(0, 800), /const url = typeof command\.url === 'string' && isAppUrl\(command\.url\) \? command\.url : null/)
+  assert.match(unhandled.slice(0, 800), /win\.loadURL\(url \|\| botById\(/)
 })

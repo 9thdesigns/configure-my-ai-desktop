@@ -42,7 +42,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { validId, dockBots, stateLabel, focusedBot } = require('./widget-state')
-const { popoverConversation } = require('./widget-chat')
+const { popoverConversation, actionIn } = require('./widget-chat')
 const { isPaused, reorder, seatContextMenuTemplate, pickerBots, dockFull, MAX_PINNED } = require('./widget-seats')
 const { UNSUPPORTED_RETRY_MS, rendererThreads, threadUrl } = require('./widget-threads')
 const { workspaceMenuItems, currentWorkspace } = require('./workspaces')
@@ -767,8 +767,11 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
   // pending card from the widget state either way (widget-chat.js).
   async function popoverFor (botId, conversation) {
     if (conversation === undefined) conversation = await feed.conversation(botId, pinnedFor(botId)).catch(() => null)
+    // What the open chat shows, for its action cards' urls (open-action).
+    shownConversation = conversation ? { botId: validId(botId), conversation } : null
     return popoverConversation(botId, conversation, store.get())
   }
+  let shownConversation = null
 
   // The conversation the open chat is pinned to, for writes to this bot.
   const pinnedFor = (botId) => (pinned && botId === openBotId ? pinned.id : null)
@@ -1273,6 +1276,22 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     })
 
     // The bot in the main window; from a chat pinned to a row, that row.
+    // A reply's action card (chat-actions.js): the page sends the bot and the
+    // card's id; the url is the one main validated. Ours opens in the app
+    // window, anything else in the browser.
+    ipcMain.on('cma-widget:open-action', (event, input) => {
+      const id = validId(input && input.bot_id)
+      if (!fromWidget(event) || !id || !shownConversation || shownConversation.botId !== id) return
+      const action = actionIn(shownConversation.conversation, input.action_id)
+      if (!action) return
+      if (action.app) {
+        collapse()
+        openBot(id, action.url)
+      } else {
+        openLink(action.url)
+      }
+    })
+
     ipcMain.on('cma-widget:open-in-app', (event, botId) => {
       const id = validId(botId)
       if (!fromWidget(event) || !id) return

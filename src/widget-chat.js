@@ -45,9 +45,10 @@
 // approvals, which can.
 
 const { validId, cleanText, validAppUrl, validOptions, botById, stateLabel } = require('./widget-state')
-const { isAppAssetUrl } = require('./url-policy')
+const { isAppAssetUrl, isAppUrl } = require('./url-policy')
 const { baseName, mimeFor, isImage } = require('./chat-attachments')
 const directives = require('./chat-directives')
+const chatActions = require('./chat-actions')
 
 const MESSAGE_LIMIT = 20
 // The server's ceiling for ?limit= (Desktop::WidgetConversation::MAX_LIMIT).
@@ -156,10 +157,33 @@ function validMessage (input) {
   // (chat-directives.js); what the user typed is shown as typed.
   const raw = role === 'user' || typeof input.body !== 'string' ? input.body : directives.strip(input.body)
   const body = cleanBody(raw, MAX_BODY) || (screenshot && attachments.length === 1 ? SCREENSHOT_ONLY_BODY : '')
-  if (!id || (!body && !attachments.length)) return null
-  const message = { id, role, body, created_at: validTime(input.created_at) }
+  // A reply's action cards (chat-actions.js: finished ones with a page to
+  // open), from a server with manager.message_actions.v1; absent otherwise.
+  const actions = role === 'assistant' ? chatActions.validActions(input.actions, { isAppUrl }) : []
+  if (!id || (!body && !attachments.length && !actions.length)) return null
+  let message = { id, role, body, created_at: validTime(input.created_at) }
+  if (actions.length) message.actions = actions
   if (!attachments.length) return message
-  return screenshot ? { ...message, screenshot: true, attachments } : { ...message, attachments }
+  message = screenshot ? { ...message, screenshot: true, attachments } : { ...message, attachments }
+  return message
+}
+
+// A message as a page may see it: its action cards without their urls (the
+// page sends back an id; main opens the url it validated).
+function rendererMessage (m) {
+  if (!m || !Array.isArray(m.actions)) return m
+  return { ...m, actions: chatActions.rendererActions(m.actions) }
+}
+
+// The url of a card in a conversation main holds, by its id; null if none.
+function actionIn (conversation, actionId) {
+  const id = typeof actionId === 'string' ? actionId : null
+  if (!id || !conversation || !Array.isArray(conversation.messages)) return null
+  for (const m of conversation.messages) {
+    const hit = Array.isArray(m && m.actions) ? m.actions.find((a) => a.id === id) : null
+    if (hit) return hit
+  }
+  return null
 }
 
 // The server refused the attachment (the confirmed contract): 413
@@ -392,7 +416,7 @@ function popoverConversation (botId, conversation, state) {
     : pendingFromState(bot)
   return {
     bot_id: validId(botId),
-    messages: conversation ? conversation.messages : [],
+    messages: conversation ? conversation.messages.map(rendererMessage) : [],
     history: Boolean(conversation),
     pending,
     ...(conversation && conversation.running_work ? { running_work: conversation.running_work } : {}),
@@ -420,6 +444,8 @@ module.exports = {
   botPath,
   cleanBody,
   conversationFrom,
+  rendererMessage,
+  actionIn,
   composeFrom,
   answerFrom,
   decisionFrom,

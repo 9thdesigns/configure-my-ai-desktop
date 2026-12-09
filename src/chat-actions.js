@@ -1,0 +1,129 @@
+// The Manager's action cards under a reply, in the island and quick chat.
+//
+// A newer server (flag manager.message_actions.v1) sends a Manager reply
+// that has cards with `actions` on the message (docs/desktop-widget.md in
+// the Rails app, Conversations → messages):
+//
+//   action = { id (run id), type (tool), title, subtitle | null,
+//              state: proposed | running | done | failed,
+//              label: Confirm | Open | Retry | null,
+//              target: null | { kind: 'url', url } | { kind: 'confirm', run_id },
+//              payload }
+//
+// Only a finished action with a page to open is drawn: a card with its
+// title, subtitle and an Open button. A Confirm already comes as the
+// conversation's `pending` approval, so it isn't drawn twice. An older
+// server sends no `actions`, and nothing is drawn.
+//
+//   validActions(list, { isAppUrl }) → main: what may be drawn, with its url
+//                                      ({ id, type, title, subtitle, label, url, app })
+//   rendererActions(list)            → the same without the url: a page only
+//                                      ever sends back an id, and main opens
+//                                      the url it validated
+//   actionNodes(actions, document, { onOpen }) → the cards (safe nodes only)
+//
+// Loaded by the widget and island pages (window.ChatActions) and by node
+// (widget-chat.js, island-composer.js; test/chat-actions.test.js).
+
+(function (root, factory) {
+  const api = factory()
+  if (typeof module === 'object' && module.exports) module.exports = api
+  else root.ChatActions = api
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict'
+
+  const STATES = Object.freeze(['proposed', 'running', 'done', 'failed'])
+  const MAX_ACTIONS = 6
+  const MAX_TITLE = 120
+  const MAX_SUBTITLE = 160
+  const MAX_LABEL = 24
+  const MAX_URL = 2048
+  const ID = /^[A-Za-z0-9_-]{1,64}$/
+
+  // eslint-disable-next-line no-control-regex
+  const text = (value, max) => {
+    if (typeof value !== 'string') return ''
+    // eslint-disable-next-line no-control-regex
+    const s = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
+    return s.length <= max ? s : `${s.slice(0, max - 1)}…`
+  }
+  const validId = (value) => {
+    if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0 ? String(value) : null
+    return typeof value === 'string' && ID.test(value) ? value : null
+  }
+
+  // An absolute http(s) URL with no credentials in it, else null.
+  function actionUrl (value) {
+    if (typeof value !== 'string' || !value || value.length > MAX_URL) return null
+    let url
+    try { url = new URL(value) } catch { return null }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (url.username || url.password) return null
+    return url.toString()
+  }
+
+  function validActions (list, { isAppUrl = () => false } = {}) {
+    if (!Array.isArray(list)) return []
+    const out = []
+    const seen = new Set()
+    for (const a of list.slice(0, 20)) {
+      if (out.length >= MAX_ACTIONS) break
+      if (!a || typeof a !== 'object') continue
+      const id = validId(a.id)
+      const title = text(a.title, MAX_TITLE)
+      if (!id || seen.has(id) || !title || !STATES.includes(a.state)) continue
+      const target = a.target && typeof a.target === 'object' ? a.target : null
+      const url = target && target.kind === 'url' ? actionUrl(target.url) : null
+      // Drawn: a finished action with a page to open.
+      if (a.state !== 'done' || !url) continue
+      seen.add(id)
+      out.push({
+        id,
+        type: text(a.type, 60) || null,
+        title,
+        subtitle: text(a.subtitle, MAX_SUBTITLE) || null,
+        label: text(a.label, MAX_LABEL) || 'Open',
+        url,
+        app: Boolean(isAppUrl(url)),
+      })
+    }
+    return out
+  }
+
+  const rendererActions = (list) => (Array.isArray(list) ? list.map((a) => ({ id: a.id, title: a.title, subtitle: a.subtitle, label: a.label, app: a.app })) : [])
+
+  function actionNodes (actions, doc, { onOpen = () => {} } = {}) {
+    if (!Array.isArray(actions) || !actions.length) return null
+    const wrap = doc.createElement('div')
+    wrap.className = 'msg-actions'
+    for (const a of actions) {
+      if (!a || typeof a.id !== 'string' || typeof a.title !== 'string') continue
+      const card = doc.createElement('div')
+      card.className = 'action-card'
+      card.dataset.actionId = a.id
+      const words = doc.createElement('div')
+      words.className = 'action-text'
+      const title = doc.createElement('span')
+      title.className = 'action-title'
+      title.textContent = a.title
+      words.append(title)
+      if (a.subtitle) {
+        const sub = doc.createElement('span')
+        sub.className = 'action-subtitle'
+        sub.textContent = a.subtitle
+        words.append(sub)
+      }
+      const button = doc.createElement('button')
+      button.type = 'button'
+      button.className = 'action-open'
+      button.textContent = a.label || 'Open'
+      button.setAttribute('aria-label', `${a.label || 'Open'}: ${a.title}${a.app ? '' : ' (opens in your browser)'}`)
+      button.addEventListener('click', (event) => { event.stopPropagation(); onOpen(a.id) })
+      card.append(words, button)
+      wrap.append(card)
+    }
+    return wrap.childNodes.length ? wrap : null
+  }
+
+  return { validActions, rendererActions, actionNodes, actionUrl, STATES, MAX_ACTIONS }
+})
