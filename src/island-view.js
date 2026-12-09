@@ -806,17 +806,21 @@
   // drawn as markdown).
   const md = window.ChatMarkdown
   const att = window.ChatAttachments
+  // The Manager's action tags never show, even from an older server or cut
+  // off mid-stream (chat-directives.js; main takes them out first too).
+  const directives = window.ChatDirectives
   const mdOptions = { onCopy: (text) => api.copy && api.copy(text), onLink: (href) => api.openLink && api.openLink(href) }
   const openAttachment = (url) => api.openAttachment && api.openAttachment(url)
   const bodies = new WeakMap()
   const painted = new WeakMap()
   const bodyOf = (node) => (bodies.has(node) ? bodies.get(node) : node.textContent)
-  function paintLine (node, text, attachments = null, markdown = false) {
-    const body = String(text || '')
+  function paintLine (node, text, attachments = null, markdown = false, streaming = false) {
+    const raw = String(text || '')
+    const body = markdown && directives ? directives.strip(raw, { streaming }) : raw
     const list = Array.isArray(attachments) && attachments.length ? attachments : null
     const sig = `${markdown ? 1 : 0}\u0000${body}\u0000${list ? JSON.stringify(list.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}`
-    bodies.set(node, body)
-    if (painted.get(node) === sig) return
+    bodies.set(node, raw)
+    if (painted.get(node) === sig) return false
     painted.set(node, sig)
     const rich = Boolean(markdown && md && md.hasMarkdown(body))
     node.classList.toggle('is-md', rich)
@@ -824,10 +828,11 @@
     if (!rich && !cards) {
       const first = node.firstChild
       if (first && first.nodeType === 3 && !first.nextSibling) { if (first.data !== body) first.data = body } else node.textContent = body
-      return
+      return true
     }
     const parts = rich ? [md.render(body, document, mdOptions)] : body ? [document.createTextNode(body)] : []
     node.replaceChildren(...parts, ...(cards ? [cards] : []))
+    return true
   }
   function messageLine (className, text, attachments, markdown) {
     const node = el('div', className)
@@ -993,7 +998,7 @@
     paintLine(node, '', null, true)
     const step = () => {
       const n = Math.min(text.length, Math.ceil(((performance.now() - t0) / 1000) * rate))
-      paintLine(node, text.slice(0, n), null, true)
+      paintLine(node, text.slice(0, n), null, true, n < text.length)
       followReply()
       reportHeight()
       if (n < text.length) revealFrame = requestAnimationFrame(step)
@@ -1049,11 +1054,12 @@
           // Streaming in (the server's beats as they are written): what has
           // arrived is just there. A reply that arrives whole is revealed.
           replyStreamed = cv.reply.streaming === true
-          if (replyStreamed) { cancelAnimationFrame(revealFrame); paintLine(replyEl, cv.reply.body, cv.reply.attachments, true) } else reveal(replyEl, cv.reply.body)
+          if (replyStreamed) { cancelAnimationFrame(revealFrame); paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, true) } else reveal(replyEl, cv.reply.body)
         } else if (replyStreamed) {
           // The same reply, grown (or settled): set in place, never revealed
-          // a second time, so nothing flickers or re-types.
-          if (bodyOf(replyEl) !== cv.reply.body) { paintLine(replyEl, cv.reply.body, cv.reply.attachments, true); reportHeight() }
+          // a second time, so nothing flickers or re-types. (The same text
+          // settling repaints too: a tag held back while streaming is let go.)
+          if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, cv.reply.streaming === true)) reportHeight()
         }
         replyEl.toggleAttribute('data-streaming', cv.reply.streaming === true)
         nodes.push(replyEl)

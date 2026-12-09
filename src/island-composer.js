@@ -14,6 +14,8 @@
 // Pure, so it is unit-tested without Electron (test/island-composer.test.js):
 // the shortcut choices, the lines shown, and how a reply is recognised.
 
+const directives = require('./chat-directives')
+
 const MANAGER_ID = 'manager'
 // How much of the session the island fetches and shows: its newest HISTORY
 // messages, oldest first. Older ones are a click away ("Open session").
@@ -133,9 +135,14 @@ function sentElsewhere (previous, conversation) {
 // there is one it IS the reply — the same id the whole way, so the page keeps
 // one line and grows it, and the refetched conversation (whose id for the same
 // reply may differ) never swaps it for a second reveal.
+// Its action tags (<open_chat … />) are taken out as it streams, and one cut
+// off at the end is held back until it is whole (chat-directives.js).
 function liveReply (live) {
   if (!live || typeof live.body !== 'string' || !live.body) return null
-  return { id: String(live.id || 'live'), body: clip(live.body, MAX_REPLY), streaming: live.streaming === true }
+  const streaming = live.streaming === true
+  const body = directives.strip(live.body, { streaming })
+  if (!body) return null
+  return { id: String(live.id || 'live'), body: clip(body, MAX_REPLY), streaming }
 }
 
 // What the renderer is sent about the composer.

@@ -27,6 +27,7 @@
 
 const { validId, cleanText, validAppUrl } = require('./widget-state')
 const { APP_URL } = require('./url-policy')
+const directives = require('./chat-directives')
 
 const THREAD_LIMIT = 5
 const MAX_TITLE = 120
@@ -64,7 +65,8 @@ function threadsFrom (json) {
     out.push({
       id,
       title: cleanText(t.title, MAX_TITLE) || UNTITLED,
-      preview: cleanText(t.preview, MAX_PREVIEW),
+      // A last reply's action tags never show (chat-directives.js).
+      preview: cleanText(typeof t.preview === 'string' ? directives.strip(t.preview) : t.preview, MAX_PREVIEW),
       updated_at: validTime(t.updated_at),
       unread: t.unread === true || (Number.isFinite(t.unread) && t.unread > 0),
       url: validAppUrl(t.url),
