@@ -39,7 +39,7 @@ const VIEW = { idle: true, mode: 'idle', bot: BOT, chip: { kind: 'idle', label: 
 const PILL = { centre: 260, width: 212, height: 32, edge: 'top', wrap: false, notchWidth: 0, screenX: 900 }
 const CLOSED = { expanded: false, focused: false, composing: false, draggable: true, dragging: false, snapped: false, pill: PILL }
 const OPEN = { ...CLOSED, expanded: true, focused: true, composing: true }
-const NONE = { screenshot: null, file: null, saved: null, notice: null }
+const NONE = { screenshot: null, files: [], refusals: [], saved: null, notice: null }
 const COMPOSER = { manager: BOT, lines: [{ id: '1', body: 'Morning.' }], sent: null, awaiting: false, reply: null, error: null, attachments: NONE, screenshots: true, revealLabel: 'Show in Finder' }
 
 let browser = null
@@ -155,10 +155,11 @@ pageTest('a click picks; a click away closes; the open menu is part of the hit a
   assert.equal(await page.locator('#island-menu').isHidden(), true)
 })
 
-pageTest('the chips: the screenshot (with its preview), the file, a saved recording, a notice — and their buttons', async (page) => {
+pageTest('the chips: the screenshot (with its preview), the staged files and a refusal, a saved recording, a notice — and their buttons', async (page) => {
   const attachments = {
     screenshot: { preview: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', width: 1920, height: 1080, source: 'display' },
-    file: { name: 'plan.pdf', shown: '~/Documents/plan.pdf', readable: true },
+    files: [{ id: 'f1', name: 'plan.pdf', size: 2048, mime: 'application/pdf', preview: null }],
+    refusals: [{ reason: 'big.mov is over the 20 MB limit.' }],
     saved: { kind: 'screen', name: 'Screen recording.webm', durationMs: 42_000 },
     notice: { message: 'Turn on “Let Manager see your screen” to share your screen.', settings: false, turnOn: true },
   }
@@ -168,12 +169,15 @@ pageTest('the chips: the screenshot (with its preview), the file, a saved record
   assert.match(text, /plan\.pdf/)
   assert.match(text, /Screen recording saved · 00:42/)
   assert.match(text, /Kept on this computer/)
-  assert.match(text, /The Manager asks before opening it/)
+  assert.match(text, /2 KB/)
+  assert.match(text, /big\.mov is over the 20 MB limit\./)
+  assert.doesNotMatch(text, /Documents/, 'a name, never a path')
   assert.equal(await page.locator('[data-role="attach"] img').count(), 1)
   await page.click('.notice .btn')
   await page.locator('[data-role="attach"] .btn-link').first().click()
   await page.locator('[data-role="attach"] .chip-x').first().click()
-  assert.deepEqual(await calls(page, 'attachment'), [['attachment', 'turn-on', 'notice'], ['attachment', 'reveal', 'file'], ['attachment', 'remove', 'screenshot']])
+  await page.locator('[data-role="attach"] .tray-x').click()
+  assert.deepEqual(await calls(page, 'attachment'), [['attachment', 'turn-on', 'notice'], ['attachment', 'reveal', 'saved'], ['attachment', 'remove', 'screenshot'], ['attachment', 'remove', 'file:f1']])
   // A screenshot alone can be sent: the send button shows with no text.
   assert.equal(await page.locator('[data-role="send"]').isVisible(), true)
   for (const b of await page.locator('[data-role="attach"] button').all()) assert.ok((await b.boundingBox()).height >= 28, 'hit targets ≥ 28px')

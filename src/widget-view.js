@@ -35,7 +35,7 @@
   // The composer's animated placeholder (typing-placeholder.js): it types
   // its hints on one line while the field is empty and the popover open.
   const placeholderTyping = window.TypingPlaceholder.create($('[data-role="compose-placeholder"]', popover))
-  const syncPlaceholder = () => placeholderTyping.setActive(!popover.hidden && !compose.value && !attached)
+  const syncPlaceholder = () => placeholderTyping.setActive(!popover.hidden && !compose.value && !attached && !tray.files.length)
   const screenEl = $('[data-role="screen"]', popover)
   const format = window.ChatFormat
 
@@ -55,6 +55,17 @@
   let capturingHere = false
   let capturingMain = false
   let notice = null
+  // Files for the next message (dropped or pasted on the composer): main
+  // holds them; this is its tray ({ files: [{ id, name, size, mime,
+  // preview }], refusals: [{ reason }] }). `filesState` is whether this
+  // chat takes files at all (widget.json lists 'file') and the limits.
+  let tray = { files: [], refusals: [] }
+  let filesState = { available: false, max_files: 5, max_file_bytes: 20 * 1024 * 1024 }
+  const trayEl = $('[data-role="tray"]', popover)
+  const md = window.ChatMarkdown
+  const att = window.ChatAttachments
+  const mdOptions = { onCopy: (text) => api.copy && api.copy(text), onLink: (href) => api.openLink && api.openLink(href) }
+  const openAttachment = (url) => api.openAttachment && api.openAttachment(url)
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag)
@@ -1289,9 +1300,27 @@
       }
       return
     }
-    const shape = item.role !== 'system' && !item.screenshot ? format.bubbleShape(item.body) : null
-    setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot', shape && `is-${shape}`].filter(Boolean).join(' '))
-    setRowText(row, item.body)
+    const files = Array.isArray(item.attachments) && item.attachments.length ? item.attachments : null
+    const shape = item.role !== 'system' && !item.screenshot && !files ? format.bubbleShape(item.body) : null
+    const rich = Boolean(item.role !== 'user' && md && md.hasMarkdown(item.body))
+    setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot', shape && `is-${shape}`, rich && 'is-md', files && 'has-attachments'].filter(Boolean).join(' '))
+    paintBody(row, item.body, files, rich)
+  }
+
+  // A bubble's words and attachments. A reply with markdown is drawn by
+  // chat-markdown.js (safe nodes only; links and Copy go through main); plain
+  // text stays one text node, so a streaming reply patches in place.
+  // Attachments are thumbnails (click to open) and file cards, names only.
+  // Redrawn only when what it shows changes.
+  const bodySig = new WeakMap()
+  function paintBody (row, body, files, rich) {
+    const sig = `${rich ? 1 : 0}\u0000${body}\u0000${files ? JSON.stringify(files.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}`
+    if (bodySig.get(row) === sig) return
+    bodySig.set(row, sig)
+    if (!rich && !files) return setRowText(row, body)
+    const cards = files && att ? att.attachmentNodes(files, document, { onOpen: openAttachment }) : null
+    const words = rich ? [md.render(body, document, mdOptions)] : body ? [document.createTextNode(body)] : []
+    row.replaceChildren(...words, ...(cards ? [cards] : []))
   }
 
   // The working row over the typing bubble (Grok Bot's): the bot's face,
@@ -1542,8 +1571,8 @@
     if (done) done.disabled = busy || (selected.size === 0 && !otherText())
   }
 
-  // Send is live with text, or with a screenshot attached.
-  const canSend = () => Boolean(compose.value.trim() || attached)
+  // Send is live with text, or with a screenshot or files attached.
+  const canSend = () => Boolean(compose.value.trim() || attached || tray.files.length)
 
   function setBusy (on) {
     busy = on
@@ -1607,6 +1636,8 @@
     if (result && result.screen && result.screen.status !== 'ok') takeScreenResult(result.screen)
     if (!result || result.failed) {
       entry.failed = true
+      // Files the server turned away come back to the tray, with its reason.
+      if (result && result.staged) setTray(result.staged)
       return renderMessages()
     }
     if (result.responded) replyingAfter = result.messages.findLast((m) => m.role === 'user')?.id || null
@@ -1615,12 +1646,19 @@
 
   async function sendMessage () {
     const body = compose.value.trim()
-    if ((!body && !attached) || busy || !layout.botId) return
+    if ((!body && !attached && !tray.files.length) || busy || !layout.botId) return
     // Main attaches the held screenshot, or takes one first when the
-    // message asks about the screen and the switch is on (screen-share.js).
-    // A failed send keeps it in main for the retry.
+    // message asks about the screen and the switch is on (screen-share.js),
+    // and the staged files. A failed send keeps them in main for the retry.
     const screenshot = Boolean(attached)
+    // The bubble shows what goes: the screenshot's and the files' thumbnails.
+    const attachments = [
+      ...(attached && attached.preview ? [{ kind: 'screenshot', name: 'Screenshot', preview: attached.preview }] : []),
+      ...tray.files.map((f) => ({ kind: att && att.isImage(f.mime) ? 'image' : 'file', name: f.name, size: f.size, mime: f.mime, preview: f.preview })),
+    ]
+    const filesOnly = !body && !screenshot
     attached = null
+    setTray({ files: [], refusals: [] })
     renderScreen()
     // No thread on screen to show it in (still loading, or no history
     // endpoint): send it plainly, and keep the text until it has gone.
@@ -1637,7 +1675,7 @@
     compose.value = ''
     autosize()
     toBottom = true
-    const entry = { key: `out:${++outboxSeq}`, body: body || SCREENSHOT_ONLY_BODY, text: body, screenshot, failed: false }
+    const entry = { key: `out:${++outboxSeq}`, body: body || (filesOnly ? '' : SCREENSHOT_ONLY_BODY), text: body, screenshot, failed: false, ...(attachments.length ? { attachments } : {}) }
     outbox.push(entry)
     deliver(entry)
   }
@@ -1697,6 +1735,68 @@
     // The placeholder types only into an empty composer with nothing attached.
     syncPlaceholder()
   }
+
+  // --- Files: the tray, drop and paste ------------------------------------------
+
+  function setTray (next) {
+    tray = {
+      files: Array.isArray(next?.files) ? next.files : [],
+      refusals: Array.isArray(next?.refusals) ? next.refusals : [],
+    }
+    renderTray()
+  }
+
+  function renderTray () {
+    if (!trayEl) return
+    const nodes = att ? att.trayNodes(tray.files, tray.refusals, document, { onRemove: (id) => unstage(id) }) : []
+    trayEl.replaceChildren(...nodes)
+    trayEl.hidden = nodes.length === 0
+    sendButton.disabled = busy || !canSend()
+    syncPlaceholder()
+  }
+
+  async function unstage (id) {
+    const botId = layout.botId
+    if (!botId || typeof api.unstageFile !== 'function') return
+    const next = await Promise.resolve(api.unstageFile(botId, id)).catch(() => null)
+    if (next && botId === layout.botId) setTray(next)
+  }
+
+  // Read here (a pasted picture has no file anywhere else); main stages them
+  // within the limits and answers with the tray.
+  async function stageFrom (fileList) {
+    const botId = layout.botId
+    if (!att || !botId || typeof api.stageFiles !== 'function' || !fileList || !fileList.length) return
+    if (!filesState.available) return setTray({ files: tray.files, refusals: [{ reason: 'This chat can’t take files yet.' }] })
+    const limits = att.limitsFrom(filesState)
+    const files = await att.readFiles(fileList, limits).catch(() => [])
+    if (!files.length) return
+    const next = await Promise.resolve(api.stageFiles(botId, files)).catch(() => null)
+    if (next && botId === layout.botId) setTray(next)
+  }
+
+  const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files')
+  let dropDepth = 0
+  composer.addEventListener('dragenter', (event) => { if (!hasFiles(event)) return; event.preventDefault(); dropDepth++; composer.classList.add('is-drop-target') })
+  composer.addEventListener('dragover', (event) => { if (!hasFiles(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy' })
+  composer.addEventListener('dragleave', () => { dropDepth = Math.max(0, dropDepth - 1); if (!dropDepth) composer.classList.remove('is-drop-target') })
+  composer.addEventListener('drop', (event) => {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    dropDepth = 0
+    composer.classList.remove('is-drop-target')
+    stageFrom(event.dataTransfer.files)
+  })
+  // A file dropped anywhere else in the window is not a navigation.
+  document.addEventListener('dragover', (event) => { if (hasFiles(event)) event.preventDefault() })
+  document.addEventListener('drop', (event) => { if (hasFiles(event)) event.preventDefault() })
+  compose.addEventListener('paste', (event) => {
+    const files = event.clipboardData?.files
+    if (!files || !files.length) return
+    // Pictures and files go to the tray; text on the clipboard still pastes.
+    if (!event.clipboardData.getData('text/plain')) event.preventDefault()
+    stageFrom(files)
+  })
 
   function setNotice (next) {
     notice = next
@@ -1810,6 +1910,9 @@
   api.onState((next) => {
     if (!next || !Array.isArray(next.bots)) return
     view = next
+    if (next.files && typeof next.files === 'object') {
+      filesState = { available: next.files.available === true, max_files: next.files.max_files, max_file_bytes: next.files.max_file_bytes }
+    }
     if (next.screen_share && typeof next.screen_share === 'object') {
       screenState = { available: next.screen_share.available === true, enabled: next.screen_share.enabled === true }
       renderScreen()
@@ -1894,9 +1997,10 @@
       if (rowsBot !== next.botId) clearRows()
       toBottom = true
       showError(null)
-      // Main drops a held screenshot when the chat closes.
+      // Main drops a held screenshot and the staged files when the chat closes.
       attached = null
       notice = null
+      setTray({ files: [], refusals: [] })
       renderScreen()
       renderHead()
       renderMessages()

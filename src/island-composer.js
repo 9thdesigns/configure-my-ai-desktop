@@ -53,6 +53,9 @@ function shortcutMenuItems (current, { platform = process.platform, unavailable 
 
 const oneLine = (text) => String(text || '').replace(/\s+/g, ' ').trim()
 const clip = (text, max = MAX_REPLY) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
+// A message's attachments (widget-chat.js validated them: names, sizes and
+// our own URLs only), kept on the line when it has any.
+const withAttachments = (line, m) => (Array.isArray(m && m.attachments) && m.attachments.length ? { ...line, attachments: m.attachments } : line)
 const messagesOf = (conversation) => (Array.isArray(conversation?.messages) ? conversation.messages : [])
 
 // Where the sent message sits in the conversation: by id, failing that the
@@ -79,8 +82,8 @@ function sessionMessages (conversation, sent = null, n = HISTORY) {
   const before = sent && at >= 0 ? messages.slice(0, at) : messages
   return before
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.body === 'string')
-    .map((m) => ({ id: m.id, role: m.role, body: clip(m.body.trim()) }))
-    .filter((m) => m.body)
+    .map((m) => withAttachments({ id: m.id, role: m.role, body: clip(m.body.trim()) }, m))
+    .filter((m) => m.body || m.attachments)
     .slice(-n)
 }
 
@@ -91,8 +94,8 @@ function replyTo (sent, conversation) {
   if (!sent) return null
   const at = sentIndex(sent, messages)
   if (at < 0) return null
-  const reply = messages.slice(at + 1).find((m) => m && m.role === 'assistant' && m.body)
-  return reply ? { id: reply.id, body: clip(String(reply.body).trim(), MAX_REPLY) } : null
+  const reply = messages.slice(at + 1).find((m) => m && m.role === 'assistant' && (m.body || m.attachments))
+  return reply ? withAttachments({ id: reply.id, body: clip(String(reply.body || '').trim(), MAX_REPLY) }, reply) : null
 }
 
 // The message the user just sent, as the conversation the server answered
@@ -102,7 +105,7 @@ function sentIn (conversation, body) {
   const text = oneLine(body)
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
-    if (m?.role === 'user' && oneLine(m.body) === text) return { id: m.id, body: String(m.body).trim() }
+    if (m?.role === 'user' && oneLine(m.body) === text) return withAttachments({ id: m.id, body: String(m.body).trim() }, m)
   }
   return { id: null, body: String(body || '').trim() }
 }
@@ -150,7 +153,7 @@ function composerView ({ manager, conversation, sent = null, awaiting = false, e
   return {
     manager: manager || { id: MANAGER_ID, name: 'Manager', avatar_url: null, avatar_color: null, avatar_shape: 'rounded' },
     history: fresh ? [] : sessionMessages(conversation, sent),
-    sent: sent ? { body: clip(String(sent.body || '').trim()) } : null,
+    sent: sent ? withAttachments({ body: clip(String(sent.body || '').trim()) }, sent) : null,
     awaiting: Boolean(awaiting),
     reply: sent ? liveReply(live) || replyTo(sent, conversation) : null,
     error: ['send', 'timeout'].includes(error) ? error : null,

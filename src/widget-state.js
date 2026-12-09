@@ -49,7 +49,7 @@ const MAX_WORKSPACES = 50
 const MAX_NAME = 80
 const MAX_INITIALS = 4
 const MAX_DETAIL = 500
-const CHAT_ATTACHMENT_KINDS = Object.freeze(['screenshot'])
+const CHAT_ATTACHMENT_KINDS = Object.freeze(['screenshot', 'file'])
 const MAX_COUNT = 9999
 const MAX_URL = 2048
 
@@ -332,10 +332,16 @@ function widgetStateFrom (input, { trusted = false } = {}) {
     avatar_css_url: trusted ? validAvatarCssUrl(input.avatar_css_url) : null,
     chat_css_url: trusted ? validChatCssUrl(input.chat_css_url) : null,
     // What the server takes on a chat turn besides text (widget-chat.js);
-    // the widget offers Share screen only when it lists 'screenshot'.
+    // the widget offers Share screen only when it lists 'screenshot', and
+    // takes files (attach, drop, paste) only when it lists 'file'.
     chat_attachments: Array.isArray(input.chat_attachments)
       ? CHAT_ATTACHMENT_KINDS.filter((k) => input.chat_attachments.includes(k))
       : [],
+    // With 'file': how many files a message may carry, and how large
+    // (chat-attachments.js limitsFrom; its defaults when absent).
+    ...(input.chat_attachment_limits && typeof input.chat_attachment_limits === 'object'
+      ? { chat_attachment_limits: { max_files: count(input.chat_attachment_limits.max_files), max_file_bytes: Math.max(0, Math.trunc(Number(input.chat_attachment_limits.max_file_bytes)) || 0) } }
+      : {}),
   }
 }
 

@@ -37,6 +37,9 @@ const { createReplyStream } = require('./reply-stream')
 const actions = require('./island-actions')
 const { attachmentPayload, serverRefusal } = require('./screen-share')
 const { activeBots, trackRecency, MAX_STACK } = require('./island-active')
+const { createStagedFiles, nativeThumbnail } = require('./staged-files')
+const { limitsFrom } = require('./chat-attachments')
+const { isAppAssetUrl } = require('./url-policy')
 
 const ISLAND_WIDTH = edges.EXPANDED_WIDTH // the open card
 const COMPACT_HEIGHT = edges.PILL_HEIGHT // the floating pill (island.css --pill-h)
@@ -346,11 +349,14 @@ const sameBounds = (a, b) => Boolean(a && b) && a.x === b.x && a.y === b.y && a.
 // The actions menu's helpers, injected (main.js wires them; tests fake them):
 //   screenShare   — screen-share.js broker (shared with the dock)
 //   recorder      — recorder.js ({ start(kind), stop() })
-//   pickFile()    — the native open dialog; resolves a path or null
+//   pickFile()    — the native open dialog; resolves paths (or one, or null)
 //   statFile(p)   — { isFile, size } or null
+//   readFile(p)   — the file's bytes (a Buffer), for the upload
+//   openLink(url) — a reply's link or an attachment, in the browser
+//   copyText(t)   — Copy on a code block or table
 //   showInFolder(p), openScreenSettings()
 //   localTools()  — "Allow Bots to Ask to Use This Computer" is on
-function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
+function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
   const { BrowserWindow, screen, session, globalShortcut } = electron
 
   // --- Shared across every display's island ---------------------------------------
@@ -453,7 +459,11 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   // dialog or overlay we opened has the focus (so the island stays open),
   // and a recording in progress.
   let attachedShot = null
-  let attachedFile = null
+  // Files for the next message (attached, dropped, pasted): the bytes stay
+  // here, the page sees names, sizes and thumbnails (staged-files.js).
+  const staged = createStagedFiles({ thumbnail: nativeThumbnail(electron.nativeImage) })
+  // What is going up right now, shown on the sent line until the server answers.
+  let outgoing = null
   let savedRecording = null
   let notice = null
   let holdOpen = 0
@@ -969,8 +979,10 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   function composerPayload () {
     return {
       ...composerState(),
-      attachments: actions.attachmentsView({ screenshot: attachedShot, file: attachedFile, saved: savedRecording, notice, localTools: localTools() }),
+      attachments: actions.attachmentsView({ screenshot: attachedShot, files: staged.view(composer.MANAGER_ID), saved: savedRecording, notice }),
+      ...(outgoing ? { outgoing } : {}),
       screenshots: screenshotsAvailable(),
+      files: filesAvailable(),
       revealLabel: platform === 'darwin' ? 'Show in Finder' : platform === 'win32' ? 'Show in Explorer' : 'Show in Folder',
       // The Tasks button beside "Open in app": what is in progress now.
       running: runningView(store.get()),
@@ -1177,32 +1189,49 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     return Boolean(screenShare && Array.isArray(kinds) && kinds.includes('screenshot'))
   }
 
-  // Enter: the text (with the attached file's line), and the screenshot held
-  // for the Manager when there is one. The screenshot goes once the server
-  // has it; refused (413 / 422) it is dropped and the text waits.
+  // The server takes files on a chat turn (widget.json lists 'file').
+  const filesAvailable = () => {
+    const kinds = store.get()?.chat_attachments
+    return Boolean(Array.isArray(kinds) && kinds.includes('file'))
+  }
+  const fileLimits = () => limitsFrom(store.get()?.chat_attachment_limits)
+
+  // Enter: the text, the staged files and the screenshot held for the
+  // Manager when there is one. The text is only what was typed: the files go
+  // up as files (multipart files[]), never as a path in the message. The
+  // screenshot goes once the server has it; refused (413 / 422) it is dropped
+  // and the text waits. Refused files stay in the tray with the server's
+  // reason, to be removed or sent again.
   async function sendToManager (s, text) {
-    const typed = typeof text === 'string' ? text : ''
+    const body = typeof text === 'string' ? text.trim() : ''
     const held = screenshotsAvailable() ? screenShare.peek(composer.MANAGER_ID) : null
     const attachment = held ? attachmentPayload(held) : null
-    const body = actions.withFile(typed, attachedFile?.path)
-    if (!s.isComposing() || awaiting || pendingSend !== null || (!body && !attachment)) return false
+    const files = filesAvailable() ? staged.uploads(composer.MANAGER_ID) : []
+    if (!s.isComposing() || awaiting || pendingSend !== null || (!body && !attachment && !files.length)) return false
     composeError = null
     notice = null
     dismissed.delete(composer.MANAGER_ID)
     // Shown now, before the POST answers (it can take seconds).
-    pendingSend = String(body || 'Shared my screen').trim()
+    pendingSend = body || (files.length ? '' : 'Shared my screen')
+    outgoing = files.length ? staged.view(composer.MANAGER_ID).files : null
     pushComposer()
     const input = { bot_id: composer.MANAGER_ID, body }
-    const again = failedSend && failedSend.body === body && failedSend.fresh === managerFresh
+    const again = failedSend && failedSend.body === body && failedSend.fresh === managerFresh && !files.length
     const requestId = again ? failedSend.id : crypto.randomUUID()
-    const options = { ...(attachment ? { attachment } : {}), ...(managerFresh ? { newThread: true } : {}), requestId }
+    const options = { ...(attachment ? { attachment } : {}), ...(files.length ? { files } : {}), ...(managerFresh ? { newThread: true } : {}), requestId }
     const conversation = await Promise.resolve(feed?.sendMessage?.(input, options)).catch(() => null)
     pendingSend = null
+    outgoing = null
     failedSend = null
     if (conversation && conversation.attachment_error) {
-      screenShare.discard(composer.MANAGER_ID)
-      attachedShot = null
-      notice = actions.noticeFromRefusal(serverRefusal(conversation.attachment_error))
+      if (files.length) {
+        staged.refuse(composer.MANAGER_ID, [{ name: 'files', reason: conversation.attachment_message || 'The server didn’t take those files. Remove one and try again.' }])
+      }
+      if (attachment) {
+        screenShare.discard(composer.MANAGER_ID)
+        attachedShot = null
+        if (!files.length) notice = actions.noticeFromRefusal(serverRefusal(conversation.attachment_error))
+      }
       pushComposer()
       return false
     }
@@ -1216,10 +1245,10 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       screenShare.discard(composer.MANAGER_ID)
       attachedShot = null
     }
-    attachedFile = null
+    staged.clear(composer.MANAGER_ID)
     managerFresh = false
     managerConversation = conversation
-    sent = composer.sentIn(conversation, body || 'Shared my screen')
+    sent = composer.sentIn(conversation, body || (files.length ? '' : 'Shared my screen'))
     liveReply = null
     awaiting = !composer.replyTo(sent, conversation)
     pushComposer()
@@ -1263,17 +1292,48 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     if (sendNow) await sendFromComposer(s, '')
   }
 
+  // "Attach file": the files are read here and staged; what was picked from
+  // where stays in main and is never sent. One over the limit is named in
+  // the tray, not read.
   async function attachFile (s) {
-    const file = await holding(s, () => pickFile()).catch(() => null)
-    if (!file) return
-    const info = await Promise.resolve(statFile(file)).catch(() => null)
-    if (!info || !info.isFile) {
-      notice = { message: actions.NOTICES.file_unreadable }
+    if (!filesAvailable()) {
+      notice = { message: actions.NOTICES.no_files }
       return pushComposer()
     }
-    attachedFile = { path: file, size: info.size }
+    const picked = await holding(s, () => pickFile()).catch(() => null)
+    const paths = (Array.isArray(picked) ? picked : picked ? [picked] : []).filter((p) => typeof p === 'string').slice(0, 20)
+    if (!paths.length) return
+    const limits = fileLimits()
+    const inputs = []
+    for (const file of paths) {
+      const name = path.basename(file)
+      const info = await Promise.resolve(statFile(file)).catch(() => null)
+      if (!info || !info.isFile) { inputs.push({ name, size: 1, data: null }); continue }
+      if (info.size <= 0 || info.size > limits.maxFileBytes || staged.count(composer.MANAGER_ID) + inputs.filter((i) => i.data).length >= limits.maxFiles) {
+        inputs.push({ name, size: info.size, data: null })
+        continue
+      }
+      const data = await Promise.resolve(readFile(file)).catch(() => null)
+      inputs.push({ name, size: info.size, data: data instanceof Uint8Array ? data : null })
+    }
+    staged.add(composer.MANAGER_ID, inputs, limits)
     notice = null
     pushComposer()
+  }
+
+  // Files dropped or pasted on the composer: [{ name, type, size, data }],
+  // read by the page (a pasted picture has no file to read here).
+  function stageFiles (s, input) {
+    if (!s.isComposing() || !Array.isArray(input)) return false
+    if (!filesAvailable()) {
+      notice = { message: actions.NOTICES.no_files }
+      pushComposer()
+      return false
+    }
+    staged.add(composer.MANAGER_ID, input.slice(0, 20).filter((f) => f && typeof f === 'object'), fileLimits())
+    notice = null
+    pushComposer()
+    return true
   }
 
   async function startRecording (s, kind) {
@@ -1442,6 +1502,16 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     // The actions menu: one of a fixed list (island-actions.js).
     handle('cma-island:action', (s, id) => runAction(s, id))
 
+    // Files dropped or pasted on the composer (the page read them).
+    handle('cma-island:stage-files', (s, input) => stageFiles(s, input))
+
+    // A message's attachment (our own signed URL only), a link in a reply
+    // (http(s) or mailto only: chat-markdown.js already kept only those),
+    // and Copy on a code block or table.
+    on('cma-island:open-attachment', (_s, url) => { if (typeof url === 'string' && isAppAssetUrl(url)) openLink(url) })
+    on('cma-island:open-link', (_s, url) => { if (typeof url === 'string' && /^(https?:\/\/|mailto:)/i.test(url) && url.length < 4096) openLink(url) })
+    on('cma-island:copy', (_s, text) => { if (typeof text === 'string') copyText(text.slice(0, 200_000)) })
+
     // The pill's click while recording: stop.
     on('cma-island:stop-recording', () => { if (recorder && recording) recorder.stop() })
 
@@ -1452,15 +1522,14 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       const what = input.what
       if (input.op === 'remove') {
         if (what === 'screenshot') { screenShare?.discard(composer.MANAGER_ID); attachedShot = null }
-        else if (what === 'file') attachedFile = null
+        else if (typeof what === 'string' && what.startsWith('file:')) staged.remove(composer.MANAGER_ID, what.slice(5))
         else if (what === 'saved') savedRecording = null
         else if (what === 'notice') notice = null
         else return
         return pushComposer()
       }
       if (input.op === 'reveal') {
-        if (what === 'file' && attachedFile) showInFolder(attachedFile.path)
-        else if (what === 'saved' && savedRecording) showInFolder(savedRecording.path)
+        if (what === 'saved' && savedRecording) showInFolder(savedRecording.path)
         return
       }
       // A notice's buttons: the share-screen switch on, or the fixed

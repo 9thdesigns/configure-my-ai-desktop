@@ -52,6 +52,9 @@ const dockPlace = require('./dock-placement')
 const { detectArrivals } = require('./arrivals')
 const edgeDrag = require('./edge-drag')
 const { attachmentPayload, asksAboutScreen, serverRefusal, EXPLICIT_REASONS } = require('./screen-share')
+const { createStagedFiles, nativeThumbnail } = require('./staged-files')
+const { limitsFrom } = require('./chat-attachments')
+const { isAppAssetUrl } = require('./url-policy')
 
 // The dock grows out of the screen edge (widget.css): the window is flush
 // to the work area's edge, and holds the dock's 56px body (40px seats in 8px
@@ -298,6 +301,15 @@ const { validDrag } = placement
 // What the widget renderer is sent: the dock's bots in order, each with its
 // one-line state, and which one is focused. Already-validated data only;
 // nothing else from the server (no CSRF token, no workspace list) goes in.
+function filesView (state) {
+  const limits = limitsFrom(state && state.chat_attachment_limits)
+  return {
+    available: Boolean(state && Array.isArray(state.chat_attachments) && state.chat_attachments.includes('file')),
+    max_files: limits.maxFiles,
+    max_file_bytes: limits.maxFileBytes,
+  }
+}
+
 function widgetView (state, { shareScreen = false, autoHide = false } = {}) {
   const focused = focusedBot(state)
   return {
@@ -308,6 +320,9 @@ function widgetView (state, { shareScreen = false, autoHide = false } = {}) {
       available: Boolean(state && Array.isArray(state.chat_attachments) && state.chat_attachments.includes('screenshot')),
       enabled: Boolean(shareScreen),
     },
+    // Files on a chat turn (drop, paste): when the server takes them
+    // ('file'), and how many and how large (chat-attachments.js limitsFrom).
+    files: filesView(state),
     focused_bot_id: focused ? focused.id : null,
     needs_you: state ? state.needs_you : 0,
     bots: dockBots(state).map((bot) => ({
@@ -396,8 +411,11 @@ const DRAG_TICK_MS = 16
 const TRIM_DELAY_MS = 700
 const CLOSE_MS = 320
 
-function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, cableLive = () => false, onSent = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
+function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, openLink = () => {}, copyText = () => {}, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, cableLive = () => false, onSent = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
   const { BrowserWindow, screen, session } = electron
+  // Files staged for a chat's next message (drop, paste), by bot: the bytes
+  // stay here (staged-files.js); dropped with the chat, like a screenshot.
+  const staged = createStagedFiles({ thumbnail: nativeThumbnail(electron.nativeImage) })
 
   let ambient = null // ambient.js: the screen locked / asleep, reduced transparency
   let win = null
@@ -959,8 +977,9 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
   }
 
   function collapse () {
-    // A screenshot the user took but didn't send goes with the popover.
-    if (openBotId) screenShare?.discard(openBotId)
+    // A screenshot the user took but didn't send goes with the popover, and
+    // so do the files staged for it.
+    if (openBotId) { screenShare?.discard(openBotId); staged.clear(openBotId) }
     clearInterval(conversationTimer)
     conversationTimer = null
     recentsSeq++
@@ -1085,15 +1104,24 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     }
     const held = can ? screenShare.peek(botId) : null
     const attachment = held ? attachmentPayload(held) : null
+    const files = botId && filesView(store.get()).available ? staged.uploads(botId) : []
     const pin = pinOptions(botId)
-    const result = attachment ? await feed.sendMessage(input, { attachment, ...pin }) : (pin.conversationId ? await feed.sendMessage(input, pin) : await feed.sendMessage(input))
-    // The server refused the screenshot (413 / 422): resending it won't
-    // help, so it is dropped, and the message (not sent) waits for a retry.
+    const extra = { ...(attachment ? { attachment } : {}), ...(files.length ? { files } : {}), ...pin }
+    const result = Object.keys(extra).length ? await feed.sendMessage(input, extra) : await feed.sendMessage(input)
+    // The server refused an attachment (413 / 422). A screenshot is dropped
+    // (resending it won't help); files stay in the tray with the server's
+    // reason, and the message (not sent) waits for a retry.
     if (result && result.attachment_error) {
+      if (files.length) {
+        staged.refuse(botId, [{ name: 'files', reason: result.attachment_message || 'The server didn’t take those files. Remove one and try again.' }])
+        if (attachment) screenShare.discard(botId)
+        return { conversation: null, screen: null, failed: true, staged: staged.view(botId) }
+      }
       screenShare.discard(botId)
       return { conversation: null, screen: serverRefusal(result.attachment_error), failed: true }
     }
     if (result && attachment) screenShare.discard(botId)
+    if (result && files.length) staged.clear(botId)
     return { conversation: result, screen }
   }
 
@@ -1187,7 +1215,7 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     // The chat's back chevron (or Esc): back to the card it grew out of.
     ipcMain.on('cma-widget:back', (event) => {
       if (!fromWidget(event) || !expanded || mode !== 'thread' || !openBotId) return
-      if (openBotId) screenShare?.discard(openBotId)
+      if (openBotId) { screenShare?.discard(openBotId); staged.clear(openBotId) }
       clearInterval(conversationTimer)
       conversationTimer = null
       pinned = null
@@ -1266,12 +1294,12 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
       // A fetch that overlaps the send may not have the message: its answer
       // is dropped (conversationSeq), before the send and after.
       conversationSeq++
-      const { conversation, screen, failed } = await sendWithScreen(input).catch(() => ({}))
+      const { conversation, screen, failed, staged: tray } = await sendWithScreen(input).catch(() => ({}))
       conversationSeq++
       // The server has it: the island's Manager thread refetches (main.js).
       if (conversation && !failed) { try { onSent({ bot_id: conversation.bot_id }) } catch {} }
       const shown = screen ? { status: screen.status, message: screen.message, settingsUrl: screen.settingsUrl } : null
-      if (failed) return { failed: true, screen: shown }
+      if (failed) return tray ? { failed: true, screen: shown, staged: tray } : { failed: true, screen: shown }
       if (!conversation) return null
       const view = await popoverFor(conversation.bot_id, conversation)
       return shown ? { ...view, screen: shown } : view
@@ -1290,6 +1318,36 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
       if (!screenAvailable()) return null
       return screenShare.request({ reason: input.reason, botId }).catch(() => null)
     })
+    // Files dropped or pasted on the open chat's composer, read by the page:
+    // staged here within the limits; the page gets the tray back.
+    ipcMain.handle('cma-widget:stage-files', (event, input) => {
+      if (!fromWidget(event) || !input || typeof input !== 'object') return null
+      const botId = validId(input.bot_id)
+      if (!expanded || !botId || botId !== openBotId) return null
+      const files = filesView(store.get())
+      if (!files.available) return { files: [], refusals: [{ reason: 'This chat can’t take files yet.' }] }
+      staged.add(botId, Array.isArray(input.files) ? input.files.slice(0, 20).filter((f) => f && typeof f === 'object') : [], limitsFrom({ max_files: files.max_files, max_file_bytes: files.max_file_bytes }))
+      return staged.view(botId)
+    })
+    ipcMain.handle('cma-widget:unstage-file', (event, input) => {
+      if (!fromWidget(event) || !input || typeof input !== 'object') return null
+      const botId = validId(input.bot_id)
+      if (!botId || typeof input.id !== 'string') return null
+      staged.remove(botId, input.id)
+      return staged.view(botId)
+    })
+    // A message's attachment (our own signed URL only), a link in a reply
+    // (http(s) or mailto only), and Copy on a code block or table.
+    ipcMain.on('cma-widget:open-attachment', (event, url) => {
+      if (fromWidget(event) && typeof url === 'string' && isAppAssetUrl(url)) openLink(url)
+    })
+    ipcMain.on('cma-widget:open-link', (event, url) => {
+      if (fromWidget(event) && typeof url === 'string' && url.length < 4096 && /^(https?:\/\/|mailto:)/i.test(url)) openLink(url)
+    })
+    ipcMain.on('cma-widget:copy', (event, text) => {
+      if (fromWidget(event) && typeof text === 'string') copyText(text.slice(0, 200_000))
+    })
+
     ipcMain.on('cma-widget:discard-screen', (event, botId) => {
       const id = validId(botId)
       if (fromWidget(event) && id && screenShare) screenShare.discard(id)

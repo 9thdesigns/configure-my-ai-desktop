@@ -21,7 +21,7 @@
 // without Electron (test/widget-feed.test.js).
 
 const { widgetStateFrom, validId } = require('./widget-state')
-const { messagesPath, conversationFrom, composeFrom, answerFrom, decisionFrom, attachmentError } = require('./widget-chat')
+const { messagesPath, conversationFrom, composeFrom, answerFrom, decisionFrom, attachmentError, attachmentMessage, multipartBody } = require('./widget-chat')
 const { threadsPath, threadsResult } = require('./widget-threads')
 const { APP_URL, isAppUrl } = require('./url-policy')
 
@@ -139,8 +139,8 @@ function createWidgetFeed ({ store, request, stream = null, onStream = () => {},
   // accepts in place of a CSRF token (electronRequest), so there is nothing
   // to fetch first; the token from widget.json rides along when we have one.
   // A 422 may still be a stale token: refresh and retry, once.
-  async function write (method, path, body, timeoutMs) {
-    const extra = timeoutMs ? { timeoutMs } : {}
+  async function write (method, path, body, timeoutMs, files) {
+    const extra = { ...(timeoutMs ? { timeoutMs } : {}), ...(files && files.length ? { files } : {}) }
     const res = await request({ method, path, body, csrfToken, ...extra })
     if (res.status !== 422) return res
     // The server refused an attachment: a fresh token won't change that, and
@@ -165,12 +165,14 @@ function createWidgetFeed ({ store, request, stream = null, onStream = () => {},
   // state is refreshed after every write.
   async function conversationWrite (command) {
     if (!command) return null
-    const res = await write('POST', command.path, command.body, command.timeoutMs)
+    const res = await write('POST', command.path, command.body, command.timeoutMs, command.files)
     refresh().catch(() => {})
     if (res.status >= 200 && res.status < 300) return conversationFrom(res.json, command.botId)
-    // Only a send that carried a screenshot can be refused for it.
-    const refused = command.body && command.body.attachments ? attachmentError(res) : null
-    return refused ? { attachment_error: refused } : null
+    // Only a send that carried a screenshot or files can be refused for them.
+    const refused = (command.body && command.body.attachments) || command.files ? attachmentError(res) : null
+    if (!refused) return null
+    const message = attachmentMessage(res)
+    return message ? { attachment_error: refused, attachment_message: message } : { attachment_error: refused }
   }
 
   return {
@@ -273,7 +275,10 @@ function createWidgetFeed ({ store, request, stream = null, onStream = () => {},
 // signed-in cookies go with it and nothing ever passes through a renderer.
 // Redirects are not followed — an expired session redirects to sign-in, and
 // that is "signed out", not a page to parse.
-function electronRequest ({ method, path, body, csrfToken, timeoutMs = REQUEST_TIMEOUT_MS }) {
+// With `files` ([{ name, mime, bytes }]) the body goes as multipart/form-data
+// (widget-chat.js multipartBody), its fields beside them.
+const MAX_UPLOAD_TIMEOUT_MS = 300_000
+function electronRequest ({ method, path, body, csrfToken, timeoutMs = REQUEST_TIMEOUT_MS, files = null }) {
   const { net, session } = require('electron')
   const url = `${APP_URL}${path}`
   if (!isAppUrl(url)) return Promise.resolve({ status: 0 })
@@ -294,7 +299,9 @@ function electronRequest ({ method, path, body, csrfToken, timeoutMs = REQUEST_T
       done({ status: 0 })
       return
     }
-    const timer = setTimeout(() => { try { req.abort() } catch {} done({ status: 0 }) }, Math.min(Math.max(Number(timeoutMs) || REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS), 120_000))
+    const multipart = method !== 'GET' && Array.isArray(files) && files.length ? multipartBody(body || {}, files) : null
+    const ceiling = multipart ? MAX_UPLOAD_TIMEOUT_MS : 120_000
+    const timer = setTimeout(() => { try { req.abort() } catch {} done({ status: 0 }) }, Math.min(Math.max(Number(timeoutMs) || REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_MS), ceiling))
 
     req.setHeader('Accept', 'application/json')
     req.setHeader('X-Requested-With', 'XMLHttpRequest')
@@ -302,7 +309,7 @@ function electronRequest ({ method, path, body, csrfToken, timeoutMs = REQUEST_T
     // also accepted in place of the CSRF token (docs/desktop-widget.md).
     req.setHeader('X-CMA-Desktop', '1')
     if (method !== 'GET') {
-      req.setHeader('Content-Type', 'application/json')
+      req.setHeader('Content-Type', multipart ? multipart.contentType : 'application/json')
       req.setHeader('Origin', APP_URL)
       if (csrfToken) req.setHeader('X-CSRF-Token', csrfToken)
     }
@@ -334,7 +341,8 @@ function electronRequest ({ method, path, body, csrfToken, timeoutMs = REQUEST_T
       res.on('error', () => done({ status: 0 }))
     })
 
-    req.end(method === 'GET' || body === undefined ? undefined : JSON.stringify(body))
+    if (multipart) req.end(multipart.body)
+    else req.end(method === 'GET' || body === undefined ? undefined : JSON.stringify(body))
   })
 }
 

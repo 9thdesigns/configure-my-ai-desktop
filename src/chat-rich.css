@@ -1,0 +1,102 @@
+/* Rich bubbles in the island and quick chat: markdown (chat-markdown.js),
+   a message's attachments and the composer's tray (chat-attachments.js).
+   Linked by widget.html and island.html after their own sheets. Colours are
+   tokens, set again for dark (the island page is always dark). The bubble
+   keeps its Grok Bot shape: a code block or a table scrolls inside it, never
+   widens it past --bubble-max. */
+
+:root {
+  --md-code-bg: #1c1c1c0d;
+  --md-code-head: #1c1c1c0a;
+  --md-rule: #1c1c1c1f;
+  --md-link: #2f6feb;
+  --att-card-bg: #1c1c1c0a;
+  --att-card-line: #1c1c1c1a;
+  --att-icon-bg: #1c1c1c14;
+  --att-refusal: #c2410c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --md-code-bg: #f5f5f50f;
+    --md-code-head: #f5f5f50a;
+    --md-rule: #f5f5f524;
+    --md-link: #8fb3ff;
+    --att-card-bg: #f5f5f50d;
+    --att-card-line: #f5f5f51f;
+    --att-icon-bg: #f5f5f51a;
+    --att-refusal: #fdba74;
+  }
+}
+:root[data-theme="dark"] {
+  --md-code-bg: #f5f5f50f;
+  --md-code-head: #f5f5f50a;
+  --md-rule: #f5f5f524;
+  --md-link: #8fb3ff;
+  --att-card-bg: #f5f5f50d;
+  --att-card-line: #f5f5f51f;
+  --att-icon-bg: #f5f5f51a;
+  --att-refusal: #fdba74;
+}
+
+/* --- Markdown: the bubble lays out blocks, not pre-wrapped text ---------- */
+.is-md { white-space: normal; }
+.is-md > :first-child { margin-top: 0; }
+.is-md > :last-child { margin-bottom: 0; }
+.is-md .md-p, .is-md .md-h { margin: 0 0 8px; }
+.is-md .md-h { font-weight: 600; }
+.is-md .md-h1 { font-size: 1.1em; }
+.is-md strong { font-weight: 600; }
+.is-md .md-list { margin: 0 0 8px; padding-left: 1.3em; }
+.is-md .md-list li + li { margin-top: 2px; }
+.is-md .md-task { list-style: none; margin-left: -1.3em; }
+.is-md .md-check { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 1.5px solid currentColor; border-radius: 3px; opacity: 0.6; vertical-align: -1px; }
+.is-md .md-check.is-checked { background: currentColor; opacity: 0.8; }
+.is-md .md-quote { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--md-rule); opacity: 0.85; }
+.is-md .md-hr { border: 0; border-top: 1px solid var(--md-rule); margin: 8px 0; }
+.is-md .md-link { color: var(--md-link); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; cursor: pointer; }
+.is-md .md-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; padding: 1px 4px; border-radius: 4px; background: var(--md-code-bg); overflow-wrap: anywhere; }
+
+.md-codeblock { margin: 0 0 8px; border-radius: 10px; background: var(--md-code-bg); overflow: hidden; max-width: 100%; }
+.md-codehead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 6px 3px 10px; background: var(--md-code-head); font-size: 11px; line-height: 18px; }
+.md-lang { opacity: 0.65; text-transform: lowercase; }
+.md-pre { margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 18px; tab-size: 2; }
+.md-pre code { font: inherit; }
+.md-copy { border: 0; background: none; color: inherit; font: inherit; font-size: 11px; padding: 1px 4px; border-radius: 4px; cursor: pointer; opacity: 0.75; }
+.md-copy:hover { opacity: 1; background: var(--md-code-bg); }
+.md-copy:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 1px; }
+
+.md-table { margin: 0 0 8px; max-width: 100%; }
+.md-table-scroll { overflow-x: auto; max-width: 100%; border-radius: 8px; border: 1px solid var(--md-rule); }
+.md-table table { border-collapse: collapse; font-size: 13px; line-height: 18px; min-width: 100%; }
+.md-table th, .md-table td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--md-rule); white-space: nowrap; }
+.md-table th { font-weight: 600; background: var(--md-code-head); }
+.md-table tr:last-child td { border-bottom: 0; }
+.md-table-foot { display: flex; justify-content: flex-end; padding-top: 2px; }
+
+/* --- A message's attachments --------------------------------------------- */
+.msg-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; max-width: 100%; }
+.msg-attachments:first-child { margin-top: 0; }
+.att-thumb { display: block; padding: 0; border: 0; background: var(--att-card-bg); border-radius: 12px; overflow: hidden; cursor: pointer; max-width: 100%; }
+.att-thumb img { display: block; max-width: 220px; max-height: 160px; width: auto; height: auto; object-fit: cover; }
+div.att-thumb { cursor: default; }
+.att-card, .tray-item { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 240px; padding: 6px 10px 6px 6px; border: 1px solid var(--att-card-line); border-radius: 12px; background: var(--att-card-bg); color: inherit; font: inherit; text-align: left; }
+button.att-card { cursor: pointer; }
+button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
+.att-card:focus-visible, .att-thumb:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; }
+.att-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--att-icon-bg); font-size: 9px; font-weight: 700; letter-spacing: 0.02em; }
+.att-meta { display: flex; flex-direction: column; min-width: 0; }
+.att-name { font-size: 12.5px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att-size { font-size: 11px; line-height: 14px; opacity: 0.65; }
+
+/* --- The composer's tray --------------------------------------------------- */
+.attach-tray { display: flex; flex-wrap: wrap; gap: 6px; }
+.attach-tray[hidden] { display: none; }
+.tray-item { position: relative; padding-right: 32px; }
+.tray-thumb { flex: none; width: 30px; height: 30px; border-radius: 8px; object-fit: cover; }
+.tray-x { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 14px; background: none; color: inherit; font-size: 14px; line-height: 1; cursor: pointer; opacity: 0.7; }
+.tray-x:hover { opacity: 1; background: var(--att-icon-bg); }
+.tray-x:focus-visible { outline: 2px solid #8fb3ff; }
+.tray-refusal { flex-basis: 100%; font-size: 12px; line-height: 16px; color: var(--att-refusal); }
+
+/* A drag of files over the composer. */
+.is-drop-target { outline: 2px dashed var(--md-link); outline-offset: -2px; border-radius: 14px; }

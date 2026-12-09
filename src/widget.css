@@ -830,12 +830,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
    a one-line notice (turn it on, permission, a failure). */
 .screen-share { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 12px; color: var(--muted); }
 .screen-share[hidden] { display: none; }
+/* The files staged for the next message (chat-rich.css draws the chips). */
+.widget-tray { padding: 6px 12px 2px; }
 .screen-share img { width: 56px; height: 36px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); flex: none; }
 .screen-share .grow { flex: 1; min-width: 0; }
 .screen-share .btn { height: 26px; padding: 0 9px; font-size: 12px; }
 .screen-share.is-capturing { color: var(--failed); }
 .screen-share .rec { width: 8px; height: 8px; border-radius: 50%; background: var(--failed); flex: none; animation: screen-rec var(--dur-pulse) ease-in-out infinite alternate; }
-.message.has-screenshot::before { content: "▣ Screenshot"; display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.01em; opacity: 0.75; margin-bottom: 2px; }
+/* A screenshot with no picture to show (an old message, an expired link)
+   keeps its label; one with a thumbnail shows the picture instead. */
+.message.has-screenshot:not(.has-attachments)::before { content: "▣ Screenshot"; display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.01em; opacity: 0.75; margin-bottom: 2px; }
 @keyframes screen-rec { from { opacity: 1; } to { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .screen-share .rec { animation: none; } }
 

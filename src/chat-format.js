@@ -76,7 +76,7 @@
 
   // The rows to show, in order, each with a stable key:
   //   { key: 'sep:<id>', kind: 'separator', text }
-  //   { key: '<id>', kind: 'message', role, body, groupStart, groupEnd, local? }
+  //   { key: '<id>', kind: 'message', role, body, groupStart, groupEnd, local?, screenshot?, attachments? }
   //   { key: 'status', kind: 'status', state: 'delivered' | 'sending' | 'failed', text }
   //   { key: 'steps', kind: 'steps', line, steps: [{ label, state }], model }
   //   { key: 'typing', kind: 'typing', label: 'Replying' | 'Typing' }
@@ -211,8 +211,10 @@
       first = false
       if (t !== null) prevTime = t
     }
-    for (const m of messages) push({ key: m.id, kind: 'message', role: m.role, body: m.body, ...(m.screenshot ? { screenshot: true } : {}) }, time(m.created_at))
-    for (const o of outbox) push({ key: o.key, kind: 'message', role: 'user', body: o.body, local: o.failed ? 'failed' : 'sending', ...(o.screenshot ? { screenshot: true } : {}) }, null)
+    // Attachments ride along (thumbnails and file cards under the words).
+    const files = (m) => (Array.isArray(m.attachments) && m.attachments.length ? { attachments: m.attachments } : {})
+    for (const m of messages) push({ key: m.id, kind: 'message', role: m.role, body: m.body, ...(m.screenshot ? { screenshot: true } : {}), ...files(m) }, time(m.created_at))
+    for (const o of outbox) push({ key: o.key, kind: 'message', role: 'user', body: o.body, local: o.failed ? 'failed' : 'sending', ...(o.screenshot ? { screenshot: true } : {}), ...files(o) }, null)
 
     // The status line: under the last outbox message, else under the latest
     // confirmed user message the bot hasn't answered yet.

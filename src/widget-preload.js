@@ -41,6 +41,13 @@ contextBridge.exposeInMainWorld('cmaWidget', {
   decide: (payload) => ipcRenderer.invoke('cma-widget:decide', payload),
   shareScreen: (botId, reason) => ipcRenderer.invoke('cma-widget:share-screen', { bot_id: botId, reason }),
   discardScreen: (botId) => ipcRenderer.send('cma-widget:discard-screen', botId),
+  // Files dropped or pasted on the composer, read by the page; main stages
+  // them and answers with the tray ({ files, refusals }).
+  stageFiles: (botId, files) => ipcRenderer.invoke('cma-widget:stage-files', { bot_id: botId, files: Array.isArray(files) ? files.slice(0, 20).map((f) => ({ name: String(f?.name || ''), type: String(f?.type || ''), size: Number(f?.size) || 0, data: f?.data instanceof Uint8Array ? f.data : null })) : [] }),
+  unstageFile: (botId, id) => ipcRenderer.invoke('cma-widget:unstage-file', { bot_id: botId, id: String(id) }),
+  openAttachment: (url) => ipcRenderer.send('cma-widget:open-attachment', String(url)),
+  openLink: (url) => ipcRenderer.send('cma-widget:open-link', String(url)),
+  copy: (text) => ipcRenderer.send('cma-widget:copy', String(text)),
   openScreenSettings: () => ipcRenderer.send('cma-widget:screen-settings'),
   setShareScreen: (on) => ipcRenderer.send('cma-widget:set-share-screen', on === true),
 })
