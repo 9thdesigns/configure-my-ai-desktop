@@ -508,8 +508,8 @@ pageTest('markdown replies: bold, lists, a code block with Copy, a table that sc
   assert.equal(await cs(page, '.md-table-scroll', 'overflowX'), 'auto')
   assert.equal(await bubble.locator('a').count(), 1, 'only the https link is a link')
   assert.equal(await bubble.locator('a').getAttribute('href'), 'https://example.com/docs')
-  assert.equal(await bubble.locator('img').count(), 0, 'HTML in a reply is text')
-  assert.match(await bubble.textContent(), /<img src=x onerror/)
+  assert.equal(await bubble.locator('img').count(), 0, 'HTML in a reply is never markup')
+  assert.doesNotMatch(await bubble.textContent(), /<img|onerror/, 'and, like any tag, it is taken out (chat-directives.js)')
   assert.equal(await page.evaluate(() => window.__pwned), undefined)
   await bubble.locator('a').click()
   await bubble.locator('.md-codeblock .md-copy').click()
@@ -544,4 +544,34 @@ pageTest('a file dropped or an image pasted on the composer is read and handed t
   })
   await page.clock.runFor(100)
   assert.deepEqual(await calls(page, 'stageFiles'), [['stageFiles', [['notes.txt', 'text/plain', 3]]], ['stageFiles', [['pasted-image.png', 'image/png', 2]]]])
+})
+
+// The Manager's action tags (chat-directives.js): even when main hands the
+// page a raw tag (an older build, a reply arriving whole), the bubble never
+// shows it; a reply streamed through a tag never flashes any of it.
+pageTest('action tags: never shown in the history, a whole reply, or a reply streamed through one', async (page) => {
+  const tag = '<open_chat config="9th Coding System (7fbb822a-55e1)" summary="Confirm bot creation: Trading Bot" />'
+  const reply = `Great! Now, let's confirm the creation of the Trading Bot. ${tag}`
+  await open(page, { ...COMPOSER, history: [{ id: '1', role: 'user', body: 'Keep <b>this</b>' }, { id: '2', role: 'assistant', body: `Earlier. ${tag}` }] })
+  await page.clock.runFor(600)
+  assert.equal(await page.locator('.compose-line.is-theirs').last().textContent(), 'Earlier.')
+  assert.equal(await page.locator('.compose-line.is-mine').last().textContent(), 'Keep <b>this</b>', "the user's own words stay as typed")
+  // Streamed: every beat, including one that ends inside the tag.
+  const seen = []
+  for (let n = 20; n <= reply.length; n += 9) {
+    await page.evaluate(({ c, body, done }) => window.__cma.composer({ ...c, sent: { body: 'Make a trading bot' }, awaiting: !done, reply: { id: 's1', body, streaming: !done } }), { c: COMPOSER, body: reply.slice(0, n), done: false })
+    await page.clock.runFor(50)
+    seen.push(await page.locator('.compose-line.is-reply').textContent())
+  }
+  await page.evaluate(({ c, body }) => window.__cma.composer({ ...c, sent: { body: 'Make a trading bot' }, reply: { id: 's1', body, streaming: false } }), { c: COMPOSER, body: reply })
+  await page.clock.runFor(50)
+  seen.push(await page.locator('.compose-line.is-reply').textContent())
+  for (const text of seen) assert.doesNotMatch(text, /<|open_chat|config=|summary=/, JSON.stringify(text))
+  assert.equal(seen.at(-1), "Great! Now, let's confirm the creation of the Trading Bot.")
+  // Revealed (a whole reply, typed in): no frame shows part of the tag.
+  const frames = []
+  await page.evaluate(({ c, body }) => window.__cma.composer({ ...c, sent: { body: 'Again' }, reply: { id: 'w1', body } }), { c: COMPOSER, body: reply })
+  for (let i = 0; i < 60; i++) { await page.clock.runFor(40); frames.push(await page.locator('.compose-line.is-reply').textContent()) }
+  for (const text of frames) assert.doesNotMatch(text, /<|open_chat|config=/, JSON.stringify(text))
+  assert.equal(frames.at(-1), "Great! Now, let's confirm the creation of the Trading Bot.")
 })

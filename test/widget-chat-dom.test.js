@@ -259,3 +259,16 @@ pageTest('chat: a reply in markdown is drawn as markdown; a message\'s screensho
   await page.locator('.message .att-card[title="report.pdf"]').click()
   assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'openLink' || c[0] === 'openAttachment')), [['openLink', 'https://example.com'], ['openAttachment', 'https://configuremyai.com/desktop/attachments/r/report.pdf']])
 })
+
+pageTest('chat: a bot\'s action tags never show; the user\'s own text is kept as typed', async (page) => {
+  const base = thread(1, 2)
+  await openChat(page, { ...base, messages: [
+    ...base.messages,
+    { id: 'm3', role: 'user', body: 'Use <b>bold</b>', created_at: base.messages[1].created_at },
+    { id: 'm4', role: 'assistant', body: 'Great! Confirm the Trading Bot. <open_chat config="9th Coding System (7fbb822a)" summary="Confirm bot creation: Trading Bot" />', created_at: base.messages[1].created_at },
+  ] })
+  await flush(page)
+  const all = await texts(page)
+  assert.equal(all.at(-1), 'Great! Confirm the Trading Bot.')
+  assert.equal(all.at(-2), 'Use <b>bold</b>')
+})
