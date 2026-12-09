@@ -261,6 +261,15 @@ function createWidgetFeed ({ store, request, stream = null, onStream = () => {},
     answer: (input, options) => conversationWrite(answerFrom(input, store.get(), options)),
     decide: (input, options) => conversationWrite(decisionFrom(input, store.get(), options)),
 
+    // Sign a coding CLI in again on another computer (a Manager reply's
+    // notice, docs/desktop-widget.md): POST /devices/:id/runtime-login
+    // { runtime, profile } → { status, json: { sign_in_url, … } }.
+    runtimeLogin (deviceId, { runtime = null, profile = null } = {}) {
+      const id = validId(deviceId)
+      if (!id) return Promise.resolve(null)
+      return write('POST', `/devices/${encodeURIComponent(id)}/runtime-login`, { runtime, profile })
+    },
+
     async switchWorkspace (workspaceId) {
       const path = workspaceSwitchPath(workspaceId)
       if (!path) return false

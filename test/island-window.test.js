@@ -93,9 +93,10 @@ test('every island IPC is gated to the island page in an island window; the page
   const ipc = src.slice(src.indexOf('function registerIpc'))
   // Every channel goes through on() / handle(), which drop anything that is
   // not the sender's own island window loading our page (owns()).
-  // 25: open-task and reset joined the original 18, then stage-files,
-  // open-attachment, open-link, copy and open-action; each goes through the gate.
-  assert.equal(ipc.match(/\b(on|handle)\('cma-island:[a-z-]+'/g).length, 25)
+  // 26: open-task and reset joined the original 18, then stage-files,
+  // open-attachment, open-link, copy, open-action and notice-action; each
+  // goes through the gate.
+  assert.equal(ipc.match(/\b(on|handle)\('cma-island:[a-z-]+'/g).length, 26)
   assert.doesNotMatch(ipc, /ipcMain\.(on|handle)\('cma-island/, 'no channel bypasses the gate')
   assert.match(ipc, /const on = \(channel, fn\) => ipcMain\.on\(channel, \(event, \.\.\.args\) => \{\n\s+const s = surfaceOf\(event\)\n\s+if \(s\) fn\(s, \.\.\.args\)/)
   assert.match(ipc, /const handle = \(channel, fn\) => ipcMain\.handle\(channel, async \(event, \.\.\.args\) => \{\n\s+const s = surfaceOf\(event\)\n\s+return s \? fn\(s, \.\.\.args\) : false/)

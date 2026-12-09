@@ -25,7 +25,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 const { validId, focusedBot, dockBots, botById } = require('./widget-state')
-const { pendingFromState, actionIn } = require('./widget-chat')
+const { pendingFromState, actionIn, noticeIn } = require('./widget-chat')
 const { widgetWindowOptions, validRects, cursorOverRects } = require('./widget-window')
 const placement = require('./widget-placement')
 const edges = require('./island-placement')
@@ -356,7 +356,7 @@ const sameBounds = (a, b) => Boolean(a && b) && a.x === b.x && a.y === b.y && a.
 //   copyText(t)   — Copy on a code block or table
 //   showInFolder(p), openScreenSettings()
 //   localTools()  — "Allow Bots to Ask to Use This Computer" is on
-function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
+function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, runtimeSignIn = async () => null, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
   const { BrowserWindow, screen, session, globalShortcut } = electron
 
   // --- Shared across every display's island ---------------------------------------
@@ -1576,6 +1576,16 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       } else {
         openLink(action.url)
       }
+    })
+
+    // A reply's notice button ("Sign in again", docs/desktop-widget.md). The
+    // page sends only the message id; the notice (its device, CLI and login)
+    // is the one main validated. Main signs the CLI in on this computer, or
+    // has the server start it on the other one and opens its sign-in page.
+    on('cma-island:notice-action', (s, messageId) => {
+      const notice = noticeIn(managerConversation, messageId)
+      if (!notice || !notice.action) return
+      Promise.resolve(runtimeSignIn(notice)).then((outcome) => { if (outcome && outcome.opened) s.collapse() }).catch(() => {})
     })
 
     // A row in the composer's Tasks list. The page sends only the id; the

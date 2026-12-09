@@ -73,3 +73,36 @@ test('island: a settled reply shows its cards; Open goes to the app window (ours
   assert.deepEqual(opened, [['manager', APP_URL]])
   island.destroy()
 })
+
+// A reply's notice (runtime_login_expired): the button sends the message
+// id; main hands its validated notice to runtimeSignIn (runtime-sign-in.js),
+// and closes the island when the app window opened.
+test('island: "Sign in again" on a notice goes by message id to the notice main validated', async () => {
+  const NOTICE = { kind: 'runtime_login_expired', text: 'Your Claude login on Studio Mac expired', device_id: 42, machine: 'Studio Mac', runtime: 'claude_code', runtime_name: 'Claude', profile: null, action: { label: 'Sign in again' } }
+  const store = { get: () => widgetStateFrom(fixture), onChange: () => () => {} }
+  const asked = []
+  const feed = {
+    isSignedIn: () => true,
+    conversation: async () => convo([SENT, { id: 'm2', role: 'assistant', body: 'Answered on the web.', notice: NOTICE }, { id: 'm3', role: 'assistant', body: 'No button.', notice: { ...NOTICE, action: null } }]),
+  }
+  const electron = fakeElectron()
+  const island = I.createIslandController({ store, prefs: createPrefs({ platform: 'darwin' }), feed, getMainWindow: () => null, openBot () {}, runtimeSignIn: async (n) => { asked.push(n); return { via: 'web', opened: true } }, platform: 'darwin', electron })
+  const ipc = fakeIpc()
+  island.registerIpc(ipc)
+  island.sync()
+  await tick()
+  const win = electron.windows.at(-1)
+  ipc.emit('cma-island:ready', win)
+  ipc.emit('cma-island:compose', win)
+  await tick()
+  await tick()
+  const last = win.sent.filter(([c]) => c === 'cma-island:composer').map(([, p]) => p).at(-1)
+  assert.deepEqual(last.history.find((m) => m.id === 'm2').notice, { id: 'm2', kind: 'runtime_login_expired', text: 'Your Claude login on Studio Mac expired', label: 'Sign in again' })
+  assert.doesNotMatch(JSON.stringify(win.sent), /claude_code/, 'the device details stay in main')
+  for (const bad of ['m3', 'nope', 'u1', null]) ipc.emit('cma-island:notice-action', win, bad)
+  assert.deepEqual(asked, [], 'no button, no notice, or junk: nothing')
+  ipc.emit('cma-island:notice-action', win, 'm2')
+  await tick()
+  assert.deepEqual(asked.map((n) => [n.device_id, n.runtime, n.profile]), [['42', 'claude_code', null]])
+  island.destroy()
+})

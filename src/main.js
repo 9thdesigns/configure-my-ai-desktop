@@ -35,6 +35,7 @@ const { validId, botById } = require('./widget-state')
 const { createWidgetController } = require('./widget-window')
 const { afterSwitch } = require('./workspaces')
 const { createIslandController } = require('./island-window')
+const { createRuntimeSignIn } = require('./runtime-sign-in')
 const { createElectronLogoCache } = require('./workspace-logos')
 const { createCable, electronCookieHeader } = require('./widget-cable')
 const { installNativeFeel } = require('./native-feel')
@@ -1008,7 +1009,15 @@ function startWidgetFeedAndTray () {
   // centre (src/island-window.js): shown while the pref is on — the bot that
   // needs the user, or a calm idle pill. devOverrides: CMA_SIMULATE_NOTCH
   // draws a notch on any display, in unpackaged builds only.
+  // "Sign in again" on a Manager reply's notice (src/runtime-sign-in.js).
+  const runtimeSignIn = createRuntimeSignIn({
+    agent: agentInstaller,
+    feed: widgetFeed,
+    openInApp: (url) => { openApp(); mainWindow.loadURL(url) },
+    record: (entry) => localAccess?.recordResult(entry),
+  })
   island = createIslandController({
+    runtimeSignIn,
     store: widgetStore,
     prefs,
     feed: widgetFeed,

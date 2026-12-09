@@ -812,17 +812,21 @@
   // A reply's action cards (chat-actions.js): Open sends main the card's id.
   const cardsApi = window.ChatActions
   const openAction = (id) => api.openAction && api.openAction(id)
+  // A reply's notice ("Your Claude login … expired" + Sign in again): the
+  // button sends main the message's id.
+  const noticeAction = (id) => api.noticeAction && api.noticeAction(id)
   const mdOptions = { onCopy: (text) => api.copy && api.copy(text), onLink: (href) => api.openLink && api.openLink(href) }
   const openAttachment = (url) => api.openAttachment && api.openAttachment(url)
   const bodies = new WeakMap()
   const painted = new WeakMap()
   const bodyOf = (node) => (bodies.has(node) ? bodies.get(node) : node.textContent)
-  function paintLine (node, text, attachments = null, markdown = false, streaming = false, actions = null) {
+  function paintLine (node, text, attachments = null, markdown = false, streaming = false, actions = null, notice = null) {
     const raw = String(text || '')
     const body = markdown && directives ? directives.strip(raw, { streaming }) : raw
     const list = Array.isArray(attachments) && attachments.length ? attachments : null
     const acts = markdown && Array.isArray(actions) && actions.length ? actions : null
-    const sig = `${markdown ? 1 : 0}\u0000${body}\u0000${list ? JSON.stringify(list.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${acts ? JSON.stringify(acts) : ''}`
+    const note = markdown && notice && typeof notice.text === 'string' ? notice : null
+    const sig = `${markdown ? 1 : 0}\u0000${body}\u0000${list ? JSON.stringify(list.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${acts ? JSON.stringify(acts) : ''}\u0000${note ? JSON.stringify(note) : ''}`
     bodies.set(node, raw)
     if (painted.get(node) === sig) return false
     painted.set(node, sig)
@@ -831,18 +835,19 @@
     const cards = list && att ? att.attachmentNodes(list, document, { onOpen: openAttachment }) : null
     const actionCards = acts && cardsApi ? cardsApi.actionNodes(acts, document, { onOpen: openAction }) : null
     node.classList.toggle('has-actions', Boolean(actionCards))
-    if (!rich && !cards && !actionCards) {
+    const noticeRow = note && cardsApi ? cardsApi.noticeNode(note, document, { onAction: noticeAction }) : null
+    if (!rich && !cards && !actionCards && !noticeRow) {
       const first = node.firstChild
       if (first && first.nodeType === 3 && !first.nextSibling) { if (first.data !== body) first.data = body } else node.textContent = body
       return true
     }
     const parts = rich ? [md.render(body, document, mdOptions)] : body ? [document.createTextNode(body)] : []
-    node.replaceChildren(...parts, ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []))
+    node.replaceChildren(...parts, ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []), ...(noticeRow ? [noticeRow] : []))
     return true
   }
-  function messageLine (className, text, attachments, markdown, actions = null) {
+  function messageLine (className, text, attachments, markdown, actions = null, notice = null) {
     const node = el('div', className)
-    paintLine(node, text, attachments, markdown, false, actions)
+    paintLine(node, text, attachments, markdown, false, actions, notice)
     return node
   }
 
@@ -864,7 +869,7 @@
       // The reply by its whole text: one being revealed is still short.
       const body = node === replyEl && replyBody != null ? replyBody : bodyOf(node)
       node.classList.toggle('is-rich', isRich(body))
-      const shape = window.ChatFormat && !node.querySelector('.msg-attachments, .msg-actions') ? window.ChatFormat.bubbleShape(body) : null
+      const shape = window.ChatFormat && !node.querySelector('.msg-attachments, .msg-actions, .msg-notice') ? window.ChatFormat.bubbleShape(body) : null
       node.classList.toggle('is-short', shape === 'short')
       node.classList.toggle('is-emoji', shape === 'emoji')
       const start = !prev || sideOf(prev) !== side
@@ -999,10 +1004,11 @@
   // The reply's action cards come in once its words are all there
   // (replyActions: the latest the composer view had for it).
   let replyActions = null
+  let replyNotice = null
   let revealing = false
   function reveal (node, text) {
     cancelAnimationFrame(revealFrame)
-    if (reducedMotion()) { revealing = false; paintLine(node, text, null, true, false, replyActions); return }
+    if (reducedMotion()) { revealing = false; paintLine(node, text, null, true, false, replyActions, replyNotice); return }
     revealing = true
     const rate = Math.max(90, text.length / 1.5)
     const t0 = performance.now()
@@ -1010,7 +1016,7 @@
     const step = () => {
       const n = Math.min(text.length, Math.ceil(((performance.now() - t0) / 1000) * rate))
       revealing = n < text.length
-      paintLine(node, text.slice(0, n), null, true, revealing, revealing ? null : replyActions)
+      paintLine(node, text.slice(0, n), null, true, revealing, revealing ? null : replyActions, revealing ? null : replyNotice)
       followReply()
       reportHeight()
       if (revealing) revealFrame = requestAnimationFrame(step)
@@ -1050,7 +1056,7 @@
     const history = Array.isArray(cv.history) ? cv.history : []
     for (const m of history) {
       const mine = m.role === 'user'
-      nodes.push(messageLine(mine ? 'compose-line is-mine' : 'compose-line is-theirs', m.body, m.attachments, !mine, mine ? null : m.actions))
+      nodes.push(messageLine(mine ? 'compose-line is-mine' : 'compose-line is-theirs', m.body, m.attachments, !mine, mine ? null : m.actions, mine ? null : m.notice))
     }
     if (!cv.sent) {
       replyEl = null
@@ -1061,6 +1067,7 @@
       nodes.push(messageLine('compose-line is-sent', cv.sent.body, cv.sent.attachments || cv.outgoing, false))
       if (cv.reply) {
         replyActions = Array.isArray(cv.reply.actions) && cv.reply.actions.length ? cv.reply.actions : null
+        replyNotice = cv.reply.notice || null
         if (cv.reply.id !== replyId || !replyEl) {
           replyId = cv.reply.id
           replyEl = messageLine('compose-line is-reply', '', null, true)
@@ -1070,12 +1077,12 @@
           if (replyStreamed) { cancelAnimationFrame(revealFrame); paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, true) } else reveal(replyEl, cv.reply.body)
         } else if (!replyStreamed && !revealing) {
           // Revealed already; its cards may come with a later view.
-          if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, false, replyActions)) reportHeight()
+          if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, false, replyActions, replyNotice)) reportHeight()
         } else if (replyStreamed) {
           // The same reply, grown (or settled): set in place, never revealed
           // a second time, so nothing flickers or re-types. (The same text
           // settling repaints too: a tag held back while streaming is let go.)
-          if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, cv.reply.streaming === true, replyActions)) reportHeight()
+          if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, cv.reply.streaming === true, replyActions, cv.reply.streaming === true ? null : replyNotice)) reportHeight()
         }
         replyEl.toggleAttribute('data-streaming', cv.reply.streaming === true)
         nodes.push(replyEl)
