@@ -137,3 +137,27 @@ test('option letters', () => {
   assert.deepEqual([0, 1, 2, 3].map(C.optionLetter), ['A', 'B', 'C', 'D'])
   assert.equal(C.optionLetter(30), '')
 })
+
+test('"Always allow": only a Manager approval the server offers it on, and only the Manager can send it', () => {
+  const offered = C.conversationFrom({ bot_id: 'manager', messages: [], pending: { id: 'run-7', kind: 'approval', prompt: 'Run the briefing?', always_allow: true, always_allow_label: 'Always allow for <b>Research</b> bot' } }, 'manager')
+  assert.equal(offered.pending.always_allow, true)
+  assert.equal(offered.pending.always_allow_label, 'Always allow for Research bot')
+  assert.equal(C.conversationFrom({ bot_id: 'manager', messages: [], pending: { id: 'run-7', kind: 'approval', prompt: 'x', always_allow: true, always_allow_label: null } }, 'manager').pending.always_allow_label, 'Always allow')
+  // An older server, a "true" that isn't true, and a question: nothing offered.
+  for (const pending of [
+    { id: 'run-7', kind: 'approval', prompt: 'x' },
+    { id: 'run-7', kind: 'approval', prompt: 'x', always_allow: 'true' },
+    { id: 'q1', kind: 'question', prompt: 'x', options: [], always_allow: true },
+  ]) {
+    const p = C.conversationFrom({ bot_id: 'manager', messages: [], pending }, 'manager').pending
+    assert.ok(!('always_allow' in p) && !('always_allow_label' in p), JSON.stringify(pending))
+  }
+  assert.equal(C.alwaysAllowFrom({ kind: 'approval', always_allow: true, always_allow_label: 'x'.repeat(200) }).always_allow_label.length, 60)
+
+  const state = widgetStateFrom(fixture)
+  const proposing = widgetStateFrom({ ...fixture, manager: { ...fixture.manager, state: { ...fixture.manager.state, waiting: 'approval' } } })
+  assert.deepEqual(C.decisionFrom({ bot_id: 'manager', decision: 'always_allow', pending_id: 'run-7' }, proposing), {
+    botId: 'manager', path: '/desktop/widget/bots/manager/approval', body: { pending_id: 'run-7', decision: 'always_allow' },
+  })
+  assert.equal(C.decisionFrom({ bot_id: LIN, decision: 'always_allow' }, state), null, 'a bot\'s plan has no rule to save')
+})
