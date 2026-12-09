@@ -23,7 +23,7 @@ function stubBridge () {
   const on = (name) => (fn) => { cma[name] = fn }
   const call = (name) => (...args) => { cma.calls.push([name, ...args]) }
   window.cmaIsland = {
-    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight', 'resetSession', 'openLink', 'openAttachment', 'copy', 'attachment'].map((n) => [n, call(n)])),
+    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight', 'resetSession', 'openLink', 'openAttachment', 'copy', 'attachment', 'openAction'].map((n) => [n, call(n)])),
     stageFiles: async (files) => { cma.calls.push(['stageFiles', files.map((f) => [f.name, f.type, f.data ? f.data.length : null])]); return true },
     onView: on('view'),
     onLayout: on('layout'),
@@ -574,4 +574,42 @@ pageTest('action tags: never shown in the history, a whole reply, or a reply str
   for (let i = 0; i < 60; i++) { await page.clock.runFor(40); frames.push(await page.locator('.compose-line.is-reply').textContent()) }
   for (const text of frames) assert.doesNotMatch(text, /<|open_chat|config=/, JSON.stringify(text))
   assert.equal(frames.at(-1), "Great! Now, let's confirm the creation of the Trading Bot.")
+})
+
+// A reply's action cards (chat-actions.js): drawn under the words, in the
+// history and on a reply once it has settled (after a reveal, too); Open
+// sends main only the card's id. Without `actions` nothing is drawn.
+pageTest('action cards: under the reply, after its words; Open sends the id; none while streaming', async (page) => {
+  const card = { id: '4211', title: 'Trading Bot', subtitle: 'Bot created', label: 'Open', app: true }
+  await open(page, { ...COMPOSER, history: [{ id: '1', role: 'user', body: 'Make one' }, { id: '2', role: 'assistant', body: 'Made it.', actions: [card] }, { id: '3', role: 'assistant', body: 'No cards.' }] })
+  await page.clock.runFor(600)
+  const theirs = page.locator('.compose-line.is-theirs')
+  assert.equal(await theirs.nth(0).locator('.action-card').count(), 1)
+  assert.equal(await theirs.nth(1).locator('.action-card').count(), 0)
+  assert.equal(await theirs.nth(0).locator('.action-title').textContent(), 'Trading Bot')
+  assert.equal(await theirs.nth(0).locator('.action-subtitle').textContent(), 'Bot created')
+  assert.equal(await theirs.nth(0).locator('.action-open').getAttribute('aria-label'), 'Open: Trading Bot')
+  await theirs.nth(0).locator('.action-open').click()
+  assert.deepEqual(await calls(page, 'openAction'), [['openAction', '4211']])
+  // Streaming: words only. Settled with cards: the cards come in.
+  const push = (reply) => page.evaluate(({ c, reply }) => window.__cma.composer({ ...c, sent: { body: 'Make a trading bot' }, reply }), { c: COMPOSER, reply })
+  await push({ id: 's1', body: 'The Trading Bot', streaming: true })
+  await page.clock.runFor(50)
+  assert.equal(await page.locator('.compose-line.is-reply .action-card').count(), 0)
+  await push({ id: 's1', body: 'The Trading Bot is ready.', streaming: false, actions: [card] })
+  await page.clock.runFor(50)
+  assert.equal(await page.locator('.compose-line.is-reply .action-card').count(), 1)
+  assert.equal(await page.locator('.compose-line.is-reply').evaluate((n) => n.firstChild.textContent), 'The Trading Bot is ready.')
+  // A whole reply, typed in: the card comes once the words are all there.
+  await push({ id: 'w1', body: 'Here is the second one, ready to go.', actions: [{ ...card, id: '4300', title: 'Second' }] })
+  await page.clock.runFor(100)
+  assert.equal(await page.locator('.compose-line.is-reply .action-card').count(), 0, 'not while it types')
+  await page.clock.runFor(2000)
+  assert.equal(await page.locator('.compose-line.is-reply .action-title').textContent(), 'Second')
+  // Its cards arriving with a later view (the refetch) still show.
+  await push({ id: 'w2', body: 'Third.' })
+  await page.clock.runFor(1000)
+  await push({ id: 'w2', body: 'Third.', actions: [{ ...card, id: '4301', title: 'Third card' }] })
+  await page.clock.runFor(50)
+  assert.equal(await page.locator('.compose-line.is-reply .action-title').textContent(), 'Third card')
 })

@@ -22,7 +22,7 @@ function stubBridge () {
   const on = (name) => (fn) => { cma[name] = fn }
   const call = (name) => (...args) => { cma.calls.push([name, ...args]) }
   window.cmaWidget = {
-    ...Object.fromEntries(['ready', 'drag', 'open', 'collapse', 'contextMenu', 'picker', 'workspaceMenu', 'pin', 'openInApp', 'openLink', 'openAttachment', 'copy'].map((n) => [n, call(n)])),
+    ...Object.fromEntries(['ready', 'drag', 'open', 'collapse', 'contextMenu', 'picker', 'workspaceMenu', 'pin', 'openInApp', 'openLink', 'openAttachment', 'copy', 'openAction'].map((n) => [n, call(n)])),
     onState: on('state'),
     onLayout: on('layout'),
     onConversation: on('conversation'),
@@ -271,4 +271,17 @@ pageTest('chat: a bot\'s action tags never show; the user\'s own text is kept as
   const all = await texts(page)
   assert.equal(all.at(-1), 'Great! Confirm the Trading Bot.')
   assert.equal(all.at(-2), 'Use <b>bold</b>')
+})
+
+pageTest('chat: a reply\'s action cards under its words; Open sends the bot and the card id', async (page) => {
+  const base = thread(1, 2)
+  await openChat(page, { ...base, messages: [...base.messages, { id: 'm3', role: 'assistant', body: 'Report ready.', created_at: base.messages[1].created_at, actions: [{ id: '31', title: 'Weekly report', subtitle: null, label: 'Open', app: true }] }] })
+  await flush(page)
+  const row = page.locator('[data-role="messages"] .message').last()
+  assert.equal(await row.locator('.action-card').count(), 1)
+  assert.equal(await row.locator('.action-title').textContent(), 'Weekly report')
+  assert.equal(await row.locator('.action-subtitle').count(), 0)
+  await row.locator('.action-open').click()
+  assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'openAction')), [['openAction', 'bot-1', '31']])
+  assert.equal(await page.locator('[data-role="messages"] .message .action-card').count(), 1, 'only the reply that has cards')
 })

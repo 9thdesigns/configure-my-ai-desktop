@@ -387,7 +387,10 @@ function registerIpc () {
     if (!fromAppFrame(event) || !command || command.type !== 'open-bot') return
     const id = validId(command.bot_id)
     const win = BrowserWindow.fromWebContents(event.sender)
-    if (id && win && win === mainWindow) win.loadURL(botById(widgetStore?.get(), id)?.url || botUrl(id))
+    // The page it was sent for (a recents row, an action card), when it is
+    // ours; else the bot's own.
+    const url = typeof command.url === 'string' && isAppUrl(command.url) ? command.url : null
+    if (id && win && win === mainWindow) win.loadURL(url || botById(widgetStore?.get(), id)?.url || botUrl(id))
   })
 
   // The OS theme changed: windows the page has not coloured yet follow it.

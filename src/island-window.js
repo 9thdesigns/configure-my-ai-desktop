@@ -25,7 +25,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 const { validId, focusedBot, dockBots, botById } = require('./widget-state')
-const { pendingFromState } = require('./widget-chat')
+const { pendingFromState, actionIn } = require('./widget-chat')
 const { widgetWindowOptions, validRects, cursorOverRects } = require('./widget-window')
 const placement = require('./widget-placement')
 const edges = require('./island-placement')
@@ -1562,6 +1562,20 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       // just asked here carries on there. Before the conversation has loaded,
       // the Manager's own page.
       openBot(id, id === composer.MANAGER_ID ? managerThreadUrl() : null)
+    })
+
+    // A reply's action card (chat-actions.js). The page sends only the id;
+    // the url is the one main validated in the Manager's conversation. Ours
+    // opens in the app window, anything else in the browser.
+    on('cma-island:open-action', (s, actionId) => {
+      const action = actionIn(managerConversation, actionId)
+      if (!action) return
+      if (action.app) {
+        s.collapse()
+        openBot(composer.MANAGER_ID, action.url)
+      } else {
+        openLink(action.url)
+      }
     })
 
     // A row in the composer's Tasks list. The page sends only the id; the
