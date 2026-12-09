@@ -143,3 +143,8 @@ button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
 .interrupted[hidden], .compose-interrupted[hidden] { display: none; }
 .chat-interrupted__error { font-size: 12px; line-height: 1.35; color: #d9534f; margin-top: 4px; }
 .compose-interrupted { padding-top: 4px; padding-bottom: 4px; }
+/* The island stops at 440px: interrupted work keeps to a short box of its
+   own (two rows, then it scrolls), so the thread and the composer keep
+   their room; the refusal line stays outside it, always in view. */
+.compose-interrupted { flex: none; }
+.compose-interrupted .chat-interrupted { max-height: 150px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.22) transparent; }
