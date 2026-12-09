@@ -466,6 +466,7 @@ function registerIpc () {
     'Installs cma-agent in ~/.configure-my-ai',
     'No admin password needed',
     'Gets Node.js from nodejs.org if missing',
+    'Checks each download before using it',
     'Pairs this computer with your account',
     'Starts cma-agent now and at login',
   ].join('\n')
