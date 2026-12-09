@@ -39,6 +39,7 @@
 const { APP_URL, isAppUrl, isAppAssetUrl } = require('./url-policy')
 const { validAvatar, validAvatarCssUrl } = require('./cfa-avatar')
 const { validChatCssUrl } = require('./chat-tokens')
+const directives = require('./chat-directives')
 
 const MOODS = Object.freeze(['idle', 'working', 'waiting', 'failed', 'responded'])
 const WAITING = Object.freeze(['question', 'approval'])
@@ -174,7 +175,7 @@ function validBotState (input) {
   state.status = validKeyword(input.status)
   state.face = validKeyword(input.face)
   if (WAITING.includes(input.waiting)) state.waiting = input.waiting
-  state.detail = cleanText(input.detail, MAX_DETAIL)
+  state.detail = cleanText(typeof input.detail === 'string' ? directives.strip(input.detail) : input.detail, MAX_DETAIL)
   state.url = validAppUrl(input.url)
   for (const key of ['session_id', 'message_id', 'run_id', 'thread_id']) state[key] = validId(input[key])
   if (state.waiting) {
