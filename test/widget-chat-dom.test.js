@@ -30,7 +30,7 @@ function stubBridge () {
     reportHitRects () {},
     sendMessage: async (botId, body) => (cma.sendResult ? cma.sendResult(botId, body) : null),
     answer: async () => null,
-    decide: async () => null,
+    decide: async (input) => { cma.calls.push(['decide', input]); return null },
   }
   // Every mutation under the popover, by kind; message-node removals apart.
   cma.counts = { removed: 0, removedMessages: 0, removedDelivery: 0, added: 0, characterData: 0, attributes: 0 }
@@ -284,4 +284,18 @@ pageTest('chat: a reply\'s action cards under its words; Open sends the bot and 
   await row.locator('.action-open').click()
   assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'openAction')), [['openAction', 'bot-1', '31']])
   assert.equal(await page.locator('[data-role="messages"] .message .action-card').count(), 1, 'only the reply that has cards')
+})
+
+pageTest('chat: a Manager proposal the server offers it on shows "Always allow" between Decline and Approve, and sends it', async (page) => {
+  const pending = { id: 'run-7', kind: 'approval', prompt: 'Run the briefing?', detail: '', options: [], allow_other: false, multiple: false, questions_count: 1, actionable: true, always_allow: true, always_allow_label: 'Always allow for Research bot' }
+  await openChat(page, thread(1, 2, { pending }))
+  assert.deepEqual(await page.$$eval('.pending-actions button', (b) => b.map((n) => n.textContent)), ['Decline', 'Always allow for Research bot', 'Approve'])
+  assert.match(await page.getAttribute('[data-role="always-allow"]', 'title'), /revoke it in Manager settings/)
+  await page.click('[data-role="always-allow"]')
+  const calls = await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'decide'))
+  assert.deepEqual(calls, [['decide', { bot_id: 'bot-1', pending_id: 'run-7', decision: 'always_allow' }]])
+  // Not offered (or an older server): the two buttons as before.
+  await push(page, thread(1, 2, { pending: { ...pending, id: 'run-8', always_allow: undefined, always_allow_label: undefined } }))
+  await flush(page)
+  assert.deepEqual(await page.$$eval('.pending-actions button', (b) => b.map((n) => n.textContent)), ['Decline', 'Approve'])
 })

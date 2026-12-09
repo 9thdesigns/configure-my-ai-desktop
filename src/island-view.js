@@ -183,7 +183,15 @@
     }
 
     if (pending.kind === 'approval') {
-      actionsEl.append(openButton, button('Decline', 'btn', () => decide('decline')), button('Approve', 'btn btn-primary', () => decide('approve')))
+      const buttons = [openButton, button('Decline', 'btn', () => decide('decline'))]
+      // A Manager proposal a rule may cover: save the rule and confirm.
+      if (pending.always_allow) {
+        const always = button(pending.always_allow_label || 'Always allow', 'btn', () => decide('always_allow'))
+        always.dataset.role = 'always-allow'
+        always.title = 'Run this without asking from now on. You can revoke it in Manager settings.'
+        buttons.push(always)
+      }
+      actionsEl.append(...buttons, button('Approve', 'btn btn-primary', () => decide('approve')))
       return reportHeight()
     }
 

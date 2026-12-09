@@ -28,7 +28,11 @@
 //     messages: [{ id, role, body, created_at }],
 //     pending: { id, kind: 'question' | 'approval', prompt, detail,
 //                options: [{ id, label }], allow_other, multiple,
-//                questions_count } | null,
+//                questions_count,
+//                always_allow?, always_allow_label? } | null,
+//                (a Manager proposal a rule may cover: "Always allow" saves
+//                the rule and confirms — decision 'always_allow' below.
+//                Absent from an older server, and then never offered.)
 //     running_work?: [{ id, kind, title, … }],   (a manager thread's may be
 //                                                 at thread.running_work)
 //     outcome?: 'responded',   (a send answered beside the running work:
@@ -61,7 +65,9 @@ const MAX_OPTIONS = 8
 const MAX_COMPOSE = 10_000
 const ROLES = Object.freeze(['user', 'assistant', 'system'])
 const PENDING_KINDS = Object.freeze(['question', 'approval'])
-const DECISIONS = Object.freeze(['approve', 'decline'])
+const DECISIONS = Object.freeze(['approve', 'decline', 'always_allow'])
+// The button's words ("Always allow for Research bot"), cut to this.
+const MAX_ALLOW_LABEL = 60
 const MAX_RUNNING = 20
 // The server's request id format (OptimisticSend::FORMAT).
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/
@@ -262,7 +268,16 @@ function validPending (input) {
     allow_other: question && input.allow_other !== false,
     multiple: question && input.multiple === true,
     questions_count: Number.isFinite(questions) && questions > 1 ? Math.min(questions, 20) : 1,
+    ...alwaysAllowFrom(input),
   }
+}
+
+// "Always allow" on a Manager proposal: only an approval, only when the
+// server says this card may offer it, in the server's words or the plain
+// ones. {} when not offered, so an older server's card is unchanged.
+function alwaysAllowFrom (input) {
+  if (!input || input.kind !== 'approval' || input.always_allow !== true) return {}
+  return { always_allow: true, always_allow_label: cleanText(stripTags(input.always_allow_label), MAX_ALLOW_LABEL) || 'Always allow' }
 }
 
 // What is running for this conversation right now: only what the "Working
@@ -423,6 +438,9 @@ function decisionFrom (input, state, { conversationId = null } = {}) {
   if (!input || typeof input !== 'object' || !DECISIONS.includes(input.decision)) return null
   const bot = waitingBot(state, input.bot_id, 'approval')
   if (!bot) return null
+  // Only the Manager's proposals can be always-allowed (a rule names a
+  // Manager tool); a bot's plan has no such decision.
+  if (input.decision === 'always_allow' && !bot.isManager) return null
   return { botId: bot.id, path: botPath(bot.id, 'approval'), body: pinTo(withPendingId({ decision: input.decision }, input), conversationId) }
 }
 
@@ -474,6 +492,7 @@ function optionLetter (index) {
 }
 
 module.exports = {
+  alwaysAllowFrom,
   MESSAGE_LIMIT,
   ATTACHMENT_TIMEOUT_MS,
   SCREENSHOT_ONLY_BODY,

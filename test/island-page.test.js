@@ -26,7 +26,7 @@ function stubBridge () {
     onLayout: on('layout'),
     onAvatarCss: on('css'),
     answer: async () => false,
-    decide: async () => false,
+    decide: async (input) => { cma.calls.push(['decide', input]); return true },
   }
 }
 
@@ -291,4 +291,18 @@ pageTest('the active row: the dock\'s other active faces after the lead, each wi
   assert.equal(await page.evaluate(() => document.getElementById('island').hasAttribute('data-stacked')), false)
   await settle(page)
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('island')).getPropertyValue('--w').trim()), '212px')
+})
+
+pageTest('the approval card: "Always allow" before Approve when offered, and it sends that decision', async (page) => {
+  const pending = { id: 'run-7', kind: 'approval', prompt: 'Run the briefing?', detail: '', options: [], actionable: true, always_allow: true, always_allow_label: 'Always allow for Research bot' }
+  await page.setViewportSize({ width: 460, height: 260 })
+  await page.evaluate((view) => window.__cma.view(view), { ...VIEW, mode: 'approval', chip: { kind: 'approval', label: 'Needs approval' }, pending })
+  await layout(page, { expanded: true, focused: true })
+  await settle(page)
+  const labels = await page.$$eval('[data-role="always-allow"]', (b) => b.map((n) => n.textContent))
+  assert.deepEqual(labels, ['Always allow for Research bot'])
+  const row = await page.locator('[data-role="always-allow"]').evaluate((b) => [...b.parentElement.children].map((n) => n.textContent))
+  assert.deepEqual(row.slice(-3), ['Decline', 'Always allow for Research bot', 'Approve'])
+  await page.locator('[data-role="always-allow"]').evaluate((b) => b.click())
+  assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'decide')), [['decide', { bot_id: 'manager', pending_id: 'run-7', decision: 'always_allow' }]])
 })
