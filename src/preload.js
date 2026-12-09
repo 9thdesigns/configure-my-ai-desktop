@@ -107,7 +107,10 @@ if (info && info.chromeless && onAppOrigin()) {
     // the one unnamed work runs on) and answers { ok, runtime, profile } as
     // soon as the window is open; onRuntimeLogin(fn) then hears
     // { runtime, profile, ok } when the sign-in ends. Feature-detect both:
-    // older shells have neither. null when the page is not on our origin.
+    // older shells have neither. addRepo() opens the native folder picker
+    // and shares the picked folder with the companion (cma-agent repos:add):
+    // { ok, path, name }, { ok: false, cancelled: true } or { ok: false,
+    // error }. null when the page is not on our origin.
     agent: {
       status: () => ipcRenderer.invoke('cfa:agent-status'),
       install: (opts) => ipcRenderer.invoke('cfa:agent-install', { code: String((opts && opts.code) || '') }),
@@ -116,6 +119,9 @@ if (info && info.chromeless && onAppOrigin()) {
       runtimeLogin,
       // The same call under the name the Devices page was first given.
       signIn: runtimeLogin,
+      // No arguments, and none are passed on: the folder comes from the
+      // native picker main opens, never from the page.
+      addRepo: () => ipcRenderer.invoke('cfa:agent-add-repo'),
       onRuntimeLogin: (fn) => { runtimeLoginHandler = typeof fn === 'function' ? fn : null },
       onProgress: (fn) => { agentProgressHandler = typeof fn === 'function' ? fn : null },
     },
