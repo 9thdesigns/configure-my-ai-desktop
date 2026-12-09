@@ -160,19 +160,62 @@ function validMessage (input) {
   // A reply's action cards (chat-actions.js: finished ones with a page to
   // open), from a server with manager.message_actions.v1; absent otherwise.
   const actions = role === 'assistant' ? chatActions.validActions(input.actions, { isAppUrl }) : []
+  // A reply answered on the web because the person's coding-CLI login had
+  // expired: one quiet line and "Sign in again" (validNotice).
+  const notice = role === 'assistant' ? validNotice(input.notice) : null
   if (!id || (!body && !attachments.length && !actions.length)) return null
   let message = { id, role, body, created_at: validTime(input.created_at) }
   if (actions.length) message.actions = actions
+  if (notice) message.notice = notice
   if (!attachments.length) return message
   message = screenshot ? { ...message, screenshot: true, attachments } : { ...message, attachments }
   return message
 }
 
+// A Manager reply's `notice` (docs/desktop-widget.md, Conversations →
+// messages; the mobile API's object): only kind runtime_login_expired, and
+// only with the device it is about. Any other kind is ignored.
+//   { kind, text, device_id, machine, runtime, runtime_name, profile, action: { label } | null }
+const NOTICE_KINDS = Object.freeze(['runtime_login_expired'])
+function validNotice (input) {
+  if (!input || typeof input !== 'object' || !NOTICE_KINDS.includes(input.kind)) return null
+  const deviceId = validId(input.device_id)
+  const text = cleanText(input.text, 300)
+  if (!deviceId || !text) return null
+  const label = input.action && typeof input.action === 'object' ? cleanText(input.action.label, 40) : ''
+  return {
+    kind: input.kind,
+    text,
+    device_id: deviceId,
+    machine: cleanText(input.machine, 80) || null,
+    runtime: cleanText(input.runtime, 40) || null,
+    runtime_name: cleanText(input.runtime_name, 80) || null,
+    profile: cleanText(input.profile, 80) || null,
+    action: label ? { label } : null,
+  }
+}
+
+// What a page may see of a notice: its line and its button's label, keyed
+// by the message (the page sends that back; main has the rest).
+const rendererNotice = (m) => (m && m.notice ? { id: m.id, kind: m.notice.kind, text: m.notice.text, label: m.notice.action ? m.notice.action.label : null } : null)
+
 // A message as a page may see it: its action cards without their urls (the
-// page sends back an id; main opens the url it validated).
+// page sends back an id; main opens the url it validated), its notice
+// without the device details.
 function rendererMessage (m) {
-  if (!m || !Array.isArray(m.actions)) return m
-  return { ...m, actions: chatActions.rendererActions(m.actions) }
+  if (!m || (!Array.isArray(m.actions) && !m.notice)) return m
+  const out = { ...m }
+  if (Array.isArray(m.actions)) out.actions = chatActions.rendererActions(m.actions)
+  if (m.notice) out.notice = rendererNotice(m)
+  return out
+}
+
+// The notice on a message of a conversation main holds, by message id.
+function noticeIn (conversation, messageId) {
+  const id = typeof messageId === 'string' ? messageId : null
+  if (!id || !conversation || !Array.isArray(conversation.messages)) return null
+  const m = conversation.messages.find((x) => x && x.id === id && x.notice)
+  return m ? m.notice : null
 }
 
 // The url of a card in a conversation main holds, by its id; null if none.
@@ -446,6 +489,9 @@ module.exports = {
   conversationFrom,
   rendererMessage,
   actionIn,
+  validNotice,
+  rendererNotice,
+  noticeIn,
   composeFrom,
   answerFrom,
   decisionFrom,

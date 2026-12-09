@@ -21,6 +21,8 @@
 //                                      ever sends back an id, and main opens
 //                                      the url it validated
 //   actionNodes(actions, document, { onOpen }) → the cards (safe nodes only)
+//   noticeNode(notice, document, { onAction }) → a reply's notice line
+//                                      ("Your Claude login … expired" + Sign in again)
 //
 // Loaded by the widget and island pages (window.ChatActions) and by node
 // (widget-chat.js, island-composer.js; test/chat-actions.test.js).
@@ -125,5 +127,28 @@
     return wrap.childNodes.length ? wrap : null
   }
 
-  return { validActions, rendererActions, actionNodes, actionUrl, STATES, MAX_ACTIONS }
+  // A reply's notice (widget-chat.js rendererNotice: { id, kind, text,
+  // label }): one quiet line, and a button when there is a label. The
+  // button sends main the message's id; main does the rest.
+  function noticeNode (notice, doc, { onAction = () => {} } = {}) {
+    if (!notice || typeof notice.text !== 'string' || !notice.text) return null
+    const row = doc.createElement('div')
+    row.className = 'msg-notice'
+    row.setAttribute('role', 'note')
+    const words = doc.createElement('span')
+    words.className = 'notice-text'
+    words.textContent = notice.text
+    row.append(words)
+    if (typeof notice.label === 'string' && notice.label && typeof notice.id === 'string') {
+      const button = doc.createElement('button')
+      button.type = 'button'
+      button.className = 'notice-action'
+      button.textContent = notice.label
+      button.addEventListener('click', (event) => { event.stopPropagation(); onAction(notice.id) })
+      row.append(button)
+    }
+    return row
+  }
+
+  return { validActions, rendererActions, actionNodes, noticeNode, actionUrl, STATES, MAX_ACTIONS }
 })

@@ -99,6 +99,14 @@ button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
 .action-open:hover { filter: brightness(1.15); }
 .action-open:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; }
 
+/* --- A reply's notice (chat-actions.js noticeNode) ------------------------- */
+.msg-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; font-size: 12px; line-height: 16px; }
+.msg-notice:first-child { margin-top: 0; }
+.notice-text { flex: 1 1 160px; min-width: 0; opacity: 0.7; }
+.notice-action { flex: none; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.notice-action:hover { opacity: 0.85; }
+.notice-action:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; border-radius: 4px; }
+
 /* --- The composer's tray --------------------------------------------------- */
 .attach-tray { display: flex; flex-wrap: wrap; gap: 6px; }
 .attach-tray[hidden] { display: none; }

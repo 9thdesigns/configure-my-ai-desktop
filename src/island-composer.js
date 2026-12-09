@@ -16,6 +16,7 @@
 
 const directives = require('./chat-directives')
 const { rendererActions } = require('./chat-actions')
+const { rendererNotice } = require('./widget-chat')
 
 const MANAGER_ID = 'manager'
 // How much of the session the island fetches and shows: its newest HISTORY
@@ -61,7 +62,12 @@ const clip = (text, max = MAX_REPLY) => (text.length <= max ? text : `${text.sli
 const withAttachments = (line, m) => withActions(Array.isArray(m && m.attachments) && m.attachments.length ? { ...line, attachments: m.attachments } : line, m)
 // A reply's action cards (chat-actions.js), without their urls: the page
 // sends back an id and main opens the url it validated.
-const withActions = (line, m) => (Array.isArray(m && m.actions) && m.actions.length ? { ...line, actions: rendererActions(m.actions) } : line)
+// And its notice (widget-chat.js rendererNotice), keyed by the message.
+const withActions = (line, m) => {
+  let out = Array.isArray(m && m.actions) && m.actions.length ? { ...line, actions: rendererActions(m.actions) } : line
+  if (m && m.notice) out = { ...out, notice: rendererNotice(m) }
+  return out
+}
 const messagesOf = (conversation) => (Array.isArray(conversation?.messages) ? conversation.messages : [])
 
 // Where the sent message sits in the conversation: by id, failing that the
@@ -159,7 +165,11 @@ function replyLine (sent, conversation, live) {
   if (streamed.streaming) return streamed
   const same = messagesOf(conversation).find((m) => m && m.id === streamed.id && m.role === 'assistant')
   const actions = same && Array.isArray(same.actions) && same.actions.length ? rendererActions(same.actions) : settled && settled.actions
-  return actions && actions.length ? { ...streamed, actions } : streamed
+  const notice = same && same.notice ? rendererNotice(same) : settled && settled.notice
+  let out = streamed
+  if (actions && actions.length) out = { ...out, actions }
+  if (notice) out = { ...out, notice }
+  return out
 }
 
 // What the renderer is sent about the composer.

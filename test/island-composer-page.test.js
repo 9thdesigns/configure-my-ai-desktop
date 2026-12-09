@@ -23,7 +23,7 @@ function stubBridge () {
   const on = (name) => (fn) => { cma[name] = fn }
   const call = (name) => (...args) => { cma.calls.push([name, ...args]) }
   window.cmaIsland = {
-    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight', 'resetSession', 'openLink', 'openAttachment', 'copy', 'attachment', 'openAction'].map((n) => [n, call(n)])),
+    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight', 'resetSession', 'openLink', 'openAttachment', 'copy', 'attachment', 'openAction', 'noticeAction'].map((n) => [n, call(n)])),
     stageFiles: async (files) => { cma.calls.push(['stageFiles', files.map((f) => [f.name, f.type, f.data ? f.data.length : null])]); return true },
     onView: on('view'),
     onLayout: on('layout'),
@@ -612,4 +612,26 @@ pageTest('action cards: under the reply, after its words; Open sends the id; non
   await push({ id: 'w2', body: 'Third.', actions: [{ ...card, id: '4301', title: 'Third card' }] })
   await page.clock.runFor(50)
   assert.equal(await page.locator('.compose-line.is-reply .action-title').textContent(), 'Third card')
+})
+
+// A reply's notice (runtime_login_expired): one quiet line under the words,
+// a button when it has a label; the button sends the message id.
+pageTest('notice: one quiet line under the reply, "Sign in again" sends the message id; none while streaming', async (page) => {
+  const notice = { id: '2', kind: 'runtime_login_expired', text: 'Your Claude login on Studio Mac expired', label: 'Sign in again' }
+  await open(page, { ...COMPOSER, history: [{ id: '1', role: 'user', body: 'Fix it' }, { id: '2', role: 'assistant', body: 'I answered here instead.', notice }, { id: '3', role: 'assistant', body: 'Plain.', notice: { ...notice, id: '3', label: null } }] })
+  await page.clock.runFor(600)
+  const theirs = page.locator('.compose-line.is-theirs')
+  assert.equal(await theirs.nth(0).locator('.notice-text').textContent(), 'Your Claude login on Studio Mac expired')
+  assert.equal(await theirs.nth(0).locator('.msg-notice').getAttribute('role'), 'note')
+  assert.equal(await theirs.nth(1).locator('.notice-action').count(), 0, 'no label, no button')
+  assert.ok(Number(await cs(page, '.notice-text', 'opacity')) < 1, 'quiet')
+  await theirs.nth(0).locator('.notice-action').click()
+  assert.deepEqual(await calls(page, 'noticeAction'), [['noticeAction', '2']])
+  const push = (reply) => page.evaluate(({ c, reply }) => window.__cma.composer({ ...c, sent: { body: 'Fix the build' }, reply }), { c: COMPOSER, reply })
+  await push({ id: 's1', body: 'Answering', streaming: true, notice })
+  await page.clock.runFor(50)
+  assert.equal(await page.locator('.compose-line.is-reply .msg-notice').count(), 0)
+  await push({ id: 's1', body: 'Answering here instead.', streaming: false, notice })
+  await page.clock.runFor(50)
+  assert.equal(await page.locator('.compose-line.is-reply .notice-action').textContent(), 'Sign in again')
 })
