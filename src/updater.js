@@ -37,6 +37,20 @@ function setStatus (state, version) {
   status.version = version || (state === 'ready' ? status.version : null)
 }
 
+// Whether `version` is a newer build than `current` ("0.9.12" style, an
+// optional leading v and pre-release tag ignored). An unknown version counts
+// as newer, so a missing number never hides a real update.
+function isNewer (version, current) {
+  const parts = (v) => String(v || '').replace(/^v/, '').split(/[-+]/)[0].split('.').map((n) => parseInt(n, 10) || 0)
+  if (!version || !current) return true
+  const a = parts(version)
+  const b = parts(current)
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0)
+  }
+  return false
+}
+
 function box (getWindow, options) {
   const win = getWindow && getWindow()
   return (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options))
@@ -119,6 +133,14 @@ function wire (getWindow) {
   // which blocks every page with a quit-and-reopen screen — and because
   // autoInstallOnAppQuit is set, that quit IS the update.
   updater.on('update-downloaded', (info) => {
+    // A cached download of the build already running (or an older one) is
+    // not an update: no "Update Ready", and the page hears "up to date".
+    if (info && info.version && !isNewer(info.version, app.getVersion())) {
+      checking = false
+      interactive = false
+      if (status.state !== 'ready') setStatus('none')
+      return
+    }
     status.state = 'ready' // directly: 'ready' is the one state setStatus won't leave
     status.version = (info && info.version) || status.version
     checking = false
@@ -206,4 +228,4 @@ function installNow () {
   return true
 }
 
-module.exports = { initAutoUpdates, checkForUpdates, checkQuietly, getStatus, installNow }
+module.exports = { initAutoUpdates, checkForUpdates, checkQuietly, getStatus, installNow, isNewer }
