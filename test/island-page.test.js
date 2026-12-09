@@ -306,3 +306,15 @@ pageTest('the approval card: "Always allow" before Approve when offered, and it 
   await page.locator('[data-role="always-allow"]').evaluate((b) => b.click())
   assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'decide')), [['decide', { bot_id: 'manager', pending_id: 'run-7', decision: 'always_allow' }]])
 })
+
+pageTest('the approval card is drawn again when "Always allow" arrives after it (the island learns it from the Manager\'s thread)', async (page) => {
+  const pending = { id: 'run-7', kind: 'approval', prompt: 'Run the research?', detail: '', options: [], actionable: true }
+  await page.setViewportSize({ width: 460, height: 260 })
+  await page.evaluate((view) => window.__cma.view(view), { ...VIEW, mode: 'approval', chip: { kind: 'approval', label: 'Needs approval' }, pending })
+  await layout(page, { expanded: true, focused: true })
+  await settle(page)
+  assert.equal(await page.locator('[data-role="always-allow"]').count(), 0)
+  await page.evaluate((view) => window.__cma.view(view), { ...VIEW, mode: 'approval', chip: { kind: 'approval', label: 'Needs approval' }, pending: { ...pending, always_allow: true, always_allow_label: 'Always allow' } })
+  await settle(page)
+  assert.equal(await page.locator('[data-role="always-allow"]').count(), 1, 'drawn again with the button')
+})

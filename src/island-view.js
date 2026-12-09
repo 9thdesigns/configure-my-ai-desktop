@@ -156,7 +156,10 @@
   // detail line and a way into the app.
   function renderCard () {
     const pending = view?.pending
-    const key = pending ? `${view.bot.id}:${pending.kind}:${pending.id}:${pending.actionable}` : `${view?.bot.id}:none:${view?.detail}`
+    // "Always allow" is in the key: the island learns of it after the card
+    // is up (from the Manager's conversation, island-window.js
+    // withAlwaysAllow), and the card must be drawn again when it does.
+    const key = pending ? `${view.bot.id}:${pending.kind}:${pending.id}:${pending.actionable}:${pending.always_allow ? pending.always_allow_label || 1 : ''}` : `${view?.bot.id}:none:${view?.detail}`
     if (key === cardKey) return
     cardKey = key
     selected = new Set()

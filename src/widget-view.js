@@ -1518,7 +1518,9 @@
   function renderPending () {
     renderInterrupted()
     const pending = conversation ? conversation.pending : null
-    const key = pending ? `${pending.kind}:${pending.id}:${pending.actionable}` : null
+    // "Always allow" is in the key too: a poll can bring it for a card that
+    // is already up.
+    const key = pending ? `${pending.kind}:${pending.id}:${pending.actionable}:${pending.always_allow ? pending.always_allow_label || 1 : ''}` : null
     // Re-rendering on every poll would wipe a half-made choice.
     if (key === pendingKey) return
     pendingKey = key
