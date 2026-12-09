@@ -813,6 +813,36 @@ function createAgentInstaller ({
     return { opened: true, runtime: id, profile: slug || null }
   }
 
+  // Share a folder with the companion, so the web app can see the git
+  // repositories in it: what `cma-agent repos:add <path>` does. `folder`
+  // comes from the native folder picker in main.js, never from the page; it
+  // is still checked here (absolute, a real folder) and handed to the
+  // launcher as one argument, with no shell in between.
+  async function addRepo ({ folder } = {}) {
+    if (!isSupported(platform)) throw new Error(unsupportedMessage(platform))
+    const target = typeof folder === 'string' ? folder : ''
+    if (!target || !path.isAbsolute(target) || /[\0\r\n]/.test(target)) throw new Error('That folder can’t be shared. Pick another one.')
+    if (busy) throw new Error('Setup is still running on this computer. Try again when it finishes.')
+    if (!(await readJson(p.state)) || !(await exists(p.launcher))) throw new Error('cma-agent isn’t set up on this computer yet.')
+    const stat = await fs.stat(target).catch(() => null)
+    if (!stat || !stat.isDirectory()) throw new Error('That folder can’t be shared. Pick another one.')
+    let result
+    try {
+      result = await run(p.launcher, ['repos:add', target], { timeoutMs: 60000 })
+    } catch {
+      throw new Error('cma-agent didn’t start. Choose “Set up this computer” again, then share the folder.')
+    }
+    if (result.code !== 0) {
+      const line = [...result.tail].reverse().find((l) => l.startsWith('✗')) || ''
+      throw new Error(line ? `That folder wasn’t shared: ${line.replace(/^✗\s*/, '')}`.slice(0, 300) : failureLine(result.tail, 'That folder wasn’t shared'))
+    }
+    // "✓ Sharing <the path as the companion resolved it>"
+    const shared = (result.tail.find((l) => l.startsWith('✓ Sharing ')) || '').slice('✓ Sharing '.length).trim()
+    const sharedPath = shared && path.isAbsolute(shared) ? shared : target
+    log(`shared a folder with cma-agent`)
+    return { path: sharedPath, name: path.basename(sharedPath) || sharedPath }
+  }
+
   // App launch: a companion with no login item (no systemd) is started here.
   async function ensureRunning () {
     const state = await readJson(p.state)
@@ -822,7 +852,7 @@ function createAgentInstaller ({
     return true
   }
 
-  return { status, install, pair, uninstall, signIn, ensureRunning, paths: p }
+  return { status, install, pair, uninstall, signIn, addRepo, ensureRunning, paths: p }
 }
 
 module.exports = {

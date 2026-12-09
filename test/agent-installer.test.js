@@ -292,3 +292,42 @@ test('a companion that has updated itself past the pin is kept, not downgraded',
   assert.equal(ai.newerVersion('1.0.0', '0.33.0'), true)
   assert.equal(ai.newerVersion('latest', '0.33.0'), false)
 })
+
+// ── Share a folder ─────────────────────────────────────────────────────────
+
+test('addRepo shares a picked folder through the launcher, as one argument', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cma-home-'))
+  const root = path.join(home, '.configure-my-ai')
+  const folder = path.join(home, 'my code; $(id)')
+  fs.mkdirSync(folder)
+  fs.writeFileSync(path.join(home, 'a-file'), '')
+  const calls = []
+  let answer = { code: 0, out: `✓ Sharing ${folder}\n  2 repositories visible to Configure My AI.\n` }
+  const installer = ai.createAgentInstaller({
+    appUrl: 'https://x', home, platform: 'linux',
+    spawn: (file, args) => {
+      calls.push([file, ...args])
+      const child = new EventEmitter()
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      child.kill = () => {}
+      setImmediate(() => { child.stdout.emit('data', answer.out); child.emit('close', answer.code) })
+      return child
+    },
+  })
+  await assert.rejects(installer.addRepo({ folder }), /isn’t set up on this computer yet/)
+  fs.mkdirSync(path.join(root, 'bin'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'bin', 'cma-agent'), '')
+  fs.writeFileSync(path.join(root, 'desktop-install.json'), '{"version":1}')
+
+  for (const bad of [undefined, '', 'relative/path', path.join(home, 'missing'), path.join(home, 'a-file'), `${folder}\n--flag`]) {
+    await assert.rejects(installer.addRepo({ folder: bad }), /can’t be shared/)
+  }
+  assert.equal(calls.length, 0)
+
+  assert.deepEqual(await installer.addRepo({ folder }), { path: folder, name: 'my code; $(id)' })
+  assert.deepEqual(calls, [[path.join(root, 'bin', 'cma-agent'), 'repos:add', folder]])
+
+  answer = { code: 1, out: '✗ That folder is your whole home directory.\n' }
+  await assert.rejects(installer.addRepo({ folder }), /wasn’t shared: That folder is your whole home directory\./)
+})

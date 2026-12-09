@@ -518,6 +518,36 @@ function registerIpc () {
     }
   })
 
+  // "Add a folder" on this computer's Devices row (cmaiDesktop.agent.addRepo,
+  // no arguments): the page never names a path. The native folder picker
+  // opens over the app window, and the folder the user picks there is shared
+  // with the companion (`cma-agent repos:add`). Picking the folder is the
+  // approval; closing the picker shares nothing. Same origin gate, logged
+  // with the rest. Answers { ok, path, name }, { ok: false, cancelled: true }
+  // or { ok: false, error }.
+  ipcMain.handle('cfa:agent-add-repo', async (event) => {
+    if (!fromAppFrame(event) || !agentInstaller) return null
+    const status = await agentInstaller.status().catch(() => null)
+    if (!status || !status.supported) return { ok: false, error: (status && status.message) || 'This computer can’t share folders from the app.' }
+    if (!status.installed) return { ok: false, error: 'cma-agent isn’t set up on this computer yet.' }
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(win || undefined, {
+      title: 'Share a folder with Configure My AI',
+      buttonLabel: 'Share',
+      properties: ['openDirectory', 'createDirectory'],
+    }).catch(() => null)
+    if (!picked || picked.canceled || !picked.filePaths || !picked.filePaths[0]) return { ok: false, cancelled: true }
+    const folder = picked.filePaths[0]
+    try {
+      const shared = await agentInstaller.addRepo({ folder })
+      localAccess?.recordResult({ tool: 'share_folder', target: shared.path, ok: true })
+      return { ok: true, path: shared.path, name: shared.name }
+    } catch (error) {
+      localAccess?.recordResult({ tool: 'share_folder', target: folder, ok: false })
+      return { ok: false, error: String(error.message || error).slice(0, 400) }
+    }
+  })
+
   // The WEB-deploy refresh (cmaiDesktop.reloadForWebUpdate, asked for by the
   // Rails app's lib/app_version.js when GET /version says a new release is
   // live). Distinct from the SHELL updater above: nothing here downloads or

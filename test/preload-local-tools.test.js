@@ -59,3 +59,9 @@ test('cmaiDesktop.agent.runtimeLogin sends the CLI id and the login, as strings,
     ['cfa:agent-runtime-login', { runtime: 'codex', profile: 'work' }],
   ])
 })
+
+test('cmaiDesktop.agent.addRepo passes nothing on: the page cannot name a folder', async () => {
+  const { exposed, invoked } = runPreload()
+  await exposed.cmaiDesktop.agent.addRepo('/etc', { path: '/root' })
+  assert.deepEqual(invoked, [['cfa:agent-add-repo']])
+})
