@@ -16,10 +16,12 @@
 //                       kept there (the web app takes no video yet).
 //   Share what's on screen with Manager
 //                     — a Whole screen screenshot, sent at once.
-//   Attach file       — the user picks a file; it stays on this computer.
-//                       The message names it, and the Manager can ask to read
-//                       it with the file tools (local-files.js), which the
-//                       local tools' approval card decides.
+//   Attach file       — the user picks files; they are staged (staged-files.js)
+//                       and uploaded with the next message (multipart
+//                       files[], widget-chat.js), shown as cards with their
+//                       file names. Never a local path in the text. Files
+//                       dropped or pasted into the composer join the same
+//                       tray. Only while widget.json lists 'file'.
 //   Voice note        — recorder.js (the microphone); kept, like recordings.
 //   Open Manager in app
 
@@ -52,17 +54,6 @@ function shownPath (file, home = os.homedir()) {
   return p
 }
 
-// The line a message gains when a file is attached: the file's place, so
-// the Manager can ask to read it (and the user, on the approval card, says
-// whether it may).
-const fileLine = (file) => `Attached file: ${shownPath(file)}`
-
-function withFile (body, file) {
-  const text = typeof body === 'string' ? body.trim() : ''
-  if (!file) return text
-  return text ? `${text}\n\n${fileLine(file)}` : fileLine(file)
-}
-
 const NOTICES = Object.freeze({
   no_screenshots: 'Screenshots can’t be sent to the Manager yet.',
   recording_permission: 'Configure My AI needs Screen Recording permission to record. Turn it on in System Settings → Privacy & Security → Screen Recording.',
@@ -70,22 +61,28 @@ const NOTICES = Object.freeze({
   recording_failed: 'The recording didn’t start. Try again.',
   recording_busy: 'Already recording.',
   file_unreadable: 'That file can’t be attached.',
+  no_files: 'Files can’t be sent to the Manager yet.',
 })
 
 // What the composer shows under the Manager's lines: the screenshot waiting
-// to go, the attached file, a recording just saved, and one notice.
+// to go, the staged files, a recording just saved, and one notice.
 //   screenshot — { preview (data:image/jpeg), width, height, source } | null
-//   file       — { path, size } | null           (the path stays in main;
-//                                                the page gets its name and
-//                                                shown place)
+//   files      — staged-files.js view: { files: [{ id, name, size, mime,
+//                preview }], refusals: [{ name, reason }] } (the bytes stay
+//                in main; never a path)
 //   saved      — { kind, name, durationMs } | null
 //   notice     — { message, settings?, turnOn? } | null
 //   localTools — can the Manager ask to read files at all?
-function attachmentsView ({ screenshot = null, file = null, saved = null, notice = null, localTools = true } = {}) {
+const THUMB = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/
+function attachmentsView ({ screenshot = null, files = null, saved = null, notice = null } = {}) {
   const preview = screenshot && typeof screenshot.preview === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(screenshot.preview) ? screenshot.preview : null
   return {
     screenshot: screenshot ? { preview, width: Math.trunc(screenshot.width) || 0, height: Math.trunc(screenshot.height) || 0, source: screenshot.source === 'window' ? 'window' : 'display' } : null,
-    file: file ? { name: path.basename(String(file.path)), shown: shownPath(file.path), readable: Boolean(localTools) } : null,
+    files: (files && Array.isArray(files.files) ? files.files : []).map((f) => ({
+      id: String(f.id), name: path.basename(String(f.name || 'file')), size: Math.max(0, Math.trunc(f.size) || 0),
+      mime: String(f.mime || ''), preview: typeof f.preview === 'string' && THUMB.test(f.preview) ? f.preview : null,
+    })),
+    refusals: (files && Array.isArray(files.refusals) ? files.refusals : []).filter((r) => r && typeof r.reason === 'string').map((r) => ({ reason: r.reason.slice(0, 300) })),
     saved: saved ? { kind: saved.kind === 'voice' ? 'voice' : 'screen', name: String(saved.name || ''), durationMs: Math.max(0, Math.trunc(saved.durationMs) || 0) } : null,
     notice: notice && typeof notice.message === 'string' ? { message: notice.message.slice(0, 400), settings: Boolean(notice.settings), turnOn: Boolean(notice.turnOn) } : null,
   }
@@ -97,4 +94,4 @@ function noticeFromRefusal (result) {
   return { message: result.message, settings: Boolean(result.settingsUrl), turnOn: result.code === 'disabled' }
 }
 
-module.exports = { MENU, ACTION_IDS, validAction, SCREENSHOT_SOURCE, shownPath, fileLine, withFile, NOTICES, attachmentsView, noticeFromRefusal }
+module.exports = { MENU, ACTION_IDS, validAction, SCREENSHOT_SOURCE, shownPath, NOTICES, attachmentsView, noticeFromRefusal }

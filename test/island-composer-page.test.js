@@ -23,7 +23,8 @@ function stubBridge () {
   const on = (name) => (fn) => { cma[name] = fn }
   const call = (name) => (...args) => { cma.calls.push([name, ...args]) }
   window.cmaIsland = {
-    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight', 'resetSession'].map((n) => [n, call(n)])),
+    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight', 'resetSession', 'openLink', 'openAttachment', 'copy', 'attachment'].map((n) => [n, call(n)])),
+    stageFiles: async (files) => { cma.calls.push(['stageFiles', files.map((f) => [f.name, f.type, f.data ? f.data.length : null])]); return true },
     onView: on('view'),
     onLayout: on('layout'),
     onAvatarCss: on('css'),
@@ -489,4 +490,58 @@ pageTest('parity: the error row is red text outside any bubble', async (page) =>
   assert.equal(await err.evaluate((n) => n.classList.contains('is-group-start') || n.classList.contains('is-group-end')), false)
   // The sent bubble before it still ends its run.
   assert.equal(await page.locator('.compose-line.is-sent').evaluate((n) => n.classList.contains('is-group-end')), true)
+})
+
+pageTest('markdown replies: bold, lists, a code block with Copy, a table that scrolls, safe links only; attachments are thumbnails and cards', async (page) => {
+  const reply = 'Here is **the plan**:\n\n- ship\n- announce\n\n```js\nconst a = 1\n```\n\n| Day | What |\n|---|---|\n| Tue | Ship the launch build to everyone on the list |\n\n[docs](https://example.com/docs) [bad](javascript:alert(1)) <img src=x onerror="window.__pwned=1">'
+  const shot = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  await page.route('https://configuremyai.com/desktop/attachments/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(shot.split(',')[1], 'base64') }))
+  await open(page, { ...COMPOSER, history: [
+    { id: '1', role: 'user', body: 'Look', attachments: [{ kind: 'image', name: 'shot.png', mime: 'image/png', size: 70, url: 'https://configuremyai.com/desktop/attachments/x/shot.png' }, { kind: 'file', name: 'report.pdf', mime: 'application/pdf', size: 2048, url: 'https://configuremyai.com/desktop/attachments/y/report.pdf' }] },
+    { id: '2', role: 'assistant', body: reply },
+  ], outgoing: null, attachments: { files: [{ id: 'f1', name: 'next.png', size: 70, mime: 'image/png', preview: shot }], refusals: [] } })
+  await page.clock.runFor(1500)
+  const bubble = page.locator('.compose-line.is-theirs.is-md')
+  assert.equal(await bubble.locator('strong').textContent(), 'the plan')
+  assert.equal(await bubble.locator('ul li').count(), 2)
+  assert.equal(await bubble.locator('.md-codeblock code').textContent(), 'const a = 1')
+  assert.equal(await cs(page, '.md-table-scroll', 'overflowX'), 'auto')
+  assert.equal(await bubble.locator('a').count(), 1, 'only the https link is a link')
+  assert.equal(await bubble.locator('a').getAttribute('href'), 'https://example.com/docs')
+  assert.equal(await bubble.locator('img').count(), 0, 'HTML in a reply is text')
+  assert.match(await bubble.textContent(), /<img src=x onerror/)
+  assert.equal(await page.evaluate(() => window.__pwned), undefined)
+  await bubble.locator('a').click()
+  await bubble.locator('.md-codeblock .md-copy').click()
+  assert.deepEqual(await calls(page, 'openLink'), [['openLink', 'https://example.com/docs']])
+  assert.deepEqual(await calls(page, 'copy'), [['copy', 'const a = 1']])
+  // The person's message: the picture as a thumbnail, the PDF as a card with its name and size.
+  const mine = page.locator('.compose-line.is-mine')
+  assert.equal(await mine.locator('.att-thumb img').getAttribute('src'), 'https://configuremyai.com/desktop/attachments/x/shot.png')
+  assert.match(await mine.locator('.att-card').textContent(), /report\.pdf2 KB/)
+  await mine.locator('.att-card').click()
+  assert.deepEqual(await calls(page, 'openAttachment'), [['openAttachment', 'https://configuremyai.com/desktop/attachments/y/report.pdf']])
+  // The tray: staged files, with remove; send is live with no text.
+  assert.equal(await page.locator('[data-role="attach"] .tray-thumb').count(), 1)
+  assert.equal(await page.locator('[data-role="send"]').isDisabled(), false)
+  // Streaming: a reply cut off inside a fence is a code block, not raw backticks.
+  await page.evaluate((c) => window.__cma.composer({ ...c, sent: { body: 'More' }, reply: { id: 'r9', body: 'Try:\n\n```py\nprint(1)', streaming: true } }), COMPOSER)
+  assert.equal(await page.locator('.compose-line.is-reply .md-codeblock[data-open] code').textContent(), 'print(1)')
+  assert.doesNotMatch(await page.locator('.compose-line.is-reply').textContent(), /```/)
+})
+
+pageTest('a file dropped or an image pasted on the composer is read and handed to main to stage', async (page) => {
+  await open(page)
+  await page.clock.runFor(1500)
+  await page.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File([new Uint8Array([1, 2, 3])], 'notes.txt', { type: 'text/plain' }))
+    const compose = document.querySelector('[data-role="compose"]')
+    compose.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+    const paste = new DataTransfer()
+    paste.items.add(new File([new Uint8Array([9, 9])], '', { type: 'image/png' }))
+    document.querySelector('[data-role="input"]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: paste, bubbles: true, cancelable: true }))
+  })
+  await page.clock.runFor(100)
+  assert.deepEqual(await calls(page, 'stageFiles'), [['stageFiles', [['notes.txt', 'text/plain', 3]]], ['stageFiles', [['pasted-image.png', 'image/png', 2]]]])
 })

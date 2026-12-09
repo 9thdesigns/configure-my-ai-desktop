@@ -32,6 +32,13 @@ contextBridge.exposeInMainWorld('cmaIsland', {
   action: (id) => ipcRenderer.invoke('cma-island:action', typeof id === 'string' ? id : ''),
   stopRecording: () => ipcRenderer.send('cma-island:stop-recording'),
   attachment: (op, what) => ipcRenderer.send('cma-island:attachment', { op: String(op), what: String(what) }),
+  // Files dropped or pasted on the composer, read by the page:
+  // [{ name, type, size, data: Uint8Array | null }]. Main stages them.
+  stageFiles: (files) => ipcRenderer.invoke('cma-island:stage-files', Array.isArray(files) ? files.slice(0, 20).map((f) => ({ name: String(f?.name || ''), type: String(f?.type || ''), size: Number(f?.size) || 0, data: f?.data instanceof Uint8Array ? f.data : null })) : []),
+  // A message's attachment, a link in a reply, Copy on a code block.
+  openAttachment: (url) => ipcRenderer.send('cma-island:open-attachment', String(url)),
+  openLink: (url) => ipcRenderer.send('cma-island:open-link', String(url)),
+  copy: (text) => ipcRenderer.send('cma-island:copy', String(text)),
   collapse: () => ipcRenderer.send('cma-island:collapse'),
   openInApp: (botId) => ipcRenderer.send('cma-island:open-in-app', botId),
   openApp: () => ipcRenderer.send('cma-island:open-app'),

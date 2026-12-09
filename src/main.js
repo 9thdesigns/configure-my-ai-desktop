@@ -14,7 +14,7 @@
 // This shell never sends that marker, so it renders the full desktop UI —
 // which on a laptop or desktop is the point.
 
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, session, shell, systemPreferences } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, session, shell, systemPreferences } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { installMenu } = require('./menu')
@@ -94,6 +94,15 @@ function openExternally (value) {
   if (url.protocol === 'https:' || url.protocol === 'http:') {
     shell.openExternal(url.toString())
   }
+}
+
+// A link in the island's or quick chat's bubbles (chat-markdown.js keeps
+// only http(s) and mailto) or a message's attachment: to the OS.
+function openChatLink (value) {
+  const url = parseUrl(value)
+  if (!url) return
+  if (url.protocol === 'mailto:') shell.openExternal(url.toString())
+  else openExternally(url.toString())
 }
 
 // Identify this window to the server as the desktop app. The Rails app keys
@@ -834,6 +843,8 @@ function startWidgetFeedAndTray () {
   // whatever the main window is doing.
   widget = createWidgetController({
     store: widgetStore,
+    openLink: (url) => openChatLink(url),
+    copyText: (text) => clipboard.writeText(text),
     prefs,
     feed: widgetFeed,
     getMainWindow: () => mainWindow,
@@ -874,13 +885,18 @@ function startWidgetFeedAndTray () {
     // The composer's actions menu (src/island-actions.js).
     screenShare,
     recorder,
+    // "Attach file": the files are read and uploaded with the next message;
+    // their paths never leave main.
     pickFile: async () => {
-      const { canceled, filePaths } = await dialog.showOpenDialog(island?.window() || undefined, { properties: ['openFile'] })
-      return canceled || !filePaths?.length ? null : filePaths[0]
+      const { canceled, filePaths } = await dialog.showOpenDialog(island?.window() || undefined, { properties: ['openFile', 'multiSelections'] })
+      return canceled || !filePaths?.length ? null : filePaths
     },
     statFile: (file) => {
       try { const st = fs.statSync(file); return { isFile: st.isFile(), size: st.size } } catch { return null }
     },
+    readFile: (file) => fs.promises.readFile(file),
+    openLink: (url) => openChatLink(url),
+    copyText: (text) => clipboard.writeText(text),
     showInFolder: (file) => shell.showItemInFolder(file),
     openScreenSettings: () => openScreenSettings(),
     localTools: () => Boolean(localAccess?.isEnabled()),

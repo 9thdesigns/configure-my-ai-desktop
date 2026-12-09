@@ -44,19 +44,20 @@ test('the page\'s menu is the same as island-actions.js MENU', () => {
   assert.deepEqual(labels, A.MENU.flatMap((m) => [m.label, ...(m.submenu || []).map((s) => s.label)]))
 })
 
-test('an attached file: shown under ~, and a message gains its place, not its contents', () => {
+test('a path is shown under ~; nothing builds an "Attached file: <path>" line any more', () => {
   const home = os.homedir()
   assert.equal(A.shownPath(path.join(home, 'Documents', 'r.pdf'), home), path.join('~', 'Documents', 'r.pdf').replace(/^~/, '~'))
   assert.equal(A.shownPath('/etc/hosts', home), '/etc/hosts')
-  assert.equal(A.withFile('Have a look', path.join(home, 'a.txt')), `Have a look\n\nAttached file: ~${path.sep}a.txt`)
-  assert.equal(A.withFile('', path.join(home, 'a.txt')), `Attached file: ~${path.sep}a.txt`)
-  assert.equal(A.withFile('  hi  ', null), 'hi')
+  assert.equal(A.withFile, undefined)
+  assert.equal(A.fileLine, undefined)
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../src/island-window.js'), 'utf8'), /Attached file:/)
 })
 
 test('what the composer is told: only safe previews, a name for the file, never its path alone', () => {
-  const v = A.attachmentsView({ screenshot: { preview: 'data:image/jpeg;base64,AAAA', width: 10.7, height: 5, source: 'window' }, file: { path: '/Users/x/report.pdf' }, saved: { kind: 'voice', name: 'Voice note.webm', durationMs: 4200, path: '/secret' }, notice: { message: 'Hi', settings: 1 }, localTools: false })
+  const v = A.attachmentsView({ screenshot: { preview: 'data:image/jpeg;base64,AAAA', width: 10.7, height: 5, source: 'window' }, files: { files: [{ id: 'f1', name: '/Users/x/report.pdf', size: 12.5, mime: 'application/pdf', preview: 'javascript:x' }], refusals: [{ name: 'big.mov', reason: 'big.mov is over the 20 MB limit.' }] }, saved: { kind: 'voice', name: 'Voice note.webm', durationMs: 4200, path: '/secret' }, notice: { message: 'Hi', settings: 1 } })
   assert.deepEqual(v.screenshot, { preview: 'data:image/jpeg;base64,AAAA', width: 10, height: 5, source: 'window' })
-  assert.deepEqual(v.file, { name: 'report.pdf', shown: '/Users/x/report.pdf', readable: false })
+  assert.deepEqual(v.files, [{ id: 'f1', name: 'report.pdf', size: 12, mime: 'application/pdf', preview: null }])
+  assert.deepEqual(v.refusals, [{ reason: 'big.mov is over the 20 MB limit.' }])
   assert.deepEqual(v.saved, { kind: 'voice', name: 'Voice note.webm', durationMs: 4200 })
   assert.equal('path' in v.saved, false)
   assert.deepEqual(v.notice, { message: 'Hi', settings: true, turnOn: false })
@@ -205,7 +206,7 @@ function fakeIpc () {
 const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((resolve) => setImmediate(resolve)) }
 const msg = (id, role, body) => ({ id, role, body, created_at: null })
 
-async function start ({ attachments = ['screenshot'], screenResult = null, pickFile = async () => null, attachmentError = null, localTools = () => true } = {}) {
+async function start ({ attachments = ['screenshot'], screenResult = null, pickFile = async () => null, readFile = async () => Buffer.from('%PDF-1.4 x'), attachmentError = null, localTools = () => true } = {}) {
   const calm = widgetStateFrom({ ...fixture, chat_attachments: attachments, manager: { ...fixture.manager, mood: 'idle', state: { ...fixture.manager.state, waiting: null } }, seats: [] })
   const store = { get: () => calm, onChange: () => () => {} }
   const requests = []
@@ -227,7 +228,7 @@ async function start ({ attachments = ['screenshot'], screenResult = null, pickF
     conversation: async () => ({ bot_id: 'manager', messages: [msg('1', 'assistant', 'Hi')], pending: null }),
     async sendMessage (input, options) {
       sends.push([input, options])
-      if (attachmentError) return { attachment_error: attachmentError }
+      if (attachmentError) return { attachment_error: attachmentError, attachment_message: 'plan.pdf is over the 20 MB limit.' }
       return { bot_id: 'manager', messages: [msg('1', 'assistant', 'Hi'), msg('2', 'user', input.body || 'Shared my screen')], pending: null }
     },
   }
@@ -238,7 +239,7 @@ async function start ({ attachments = ['screenshot'], screenResult = null, pickF
   const prefs = createPrefs({ platform: 'darwin' })
   const island = I.createIslandController({
     store, prefs, feed, getMainWindow: () => null, openBot: (id) => opened.push(id), platform: 'darwin', electron,
-    screenShare, recorder: rec, pickFile, statFile: () => ({ isFile: true, size: 10 }), showInFolder: (p) => shown.push(p), localTools,
+    screenShare, recorder: rec, pickFile, statFile: () => ({ isFile: true, size: 10 }), readFile, showInFolder: (p) => shown.push(p), localTools,
   })
   const ipc = fakeIpc()
   island.registerIpc(ipc)
@@ -300,24 +301,47 @@ test('the server refusing the screenshot: dropped, the text kept, the reason sho
   assert.equal(t.composer().attachments.notice.message, S.MESSAGES.attachment_too_large)
 })
 
-test('Attach file: the user\'s pick stays here; the message names its place; Show in Finder; remove', async () => {
+test('Attach file: the file is uploaded with the message, shown by name only; the text is only what was typed', async () => {
   const file = path.join(os.homedir(), 'Documents', 'plan.pdf')
-  const t = await start({ pickFile: async () => file })
+  const t = await start({ attachments: ['screenshot', 'file'], pickFile: async () => [file] })
   await t.ipc.emit('cma-island:action', t.win, 'attach')
-  assert.deepEqual(t.composer().attachments.file, { name: 'plan.pdf', shown: A.shownPath(file), readable: true })
-  assert.equal(JSON.stringify(t.composer()).includes(os.homedir()), false, 'the page never gets the full path')
-  t.ipc.emit('cma-island:attachment', t.win, { op: 'reveal', what: 'file' })
-  assert.deepEqual(t.shown, [file])
+  const staged = t.composer().attachments.files
+  assert.deepEqual(staged.map((f) => [f.name, f.size, f.mime]), [['plan.pdf', 10, 'application/pdf']])
+  assert.equal(JSON.stringify(t.composer()).includes(os.homedir()), false, 'the page never gets the path')
   await t.ipc.emit('cma-island:send', t.win, 'Summarise this')
-  assert.equal(t.sends[0][0].body, `Summarise this\n\nAttached file: ${A.shownPath(file)}`)
-  assert.equal(t.sends[0][1].attachment, undefined, 'no upload')
-  assert.equal(t.composer().attachments.file, null)
+  assert.equal(t.sends[0][0].body, 'Summarise this', 'no path in the body')
+  assert.deepEqual(t.sends[0][1].files.map((f) => [f.name, f.mime, f.bytes.toString()]), [['plan.pdf', 'application/pdf', '%PDF-1.4 x']])
+  assert.deepEqual(t.composer().attachments.files, [], 'sent, the tray empties')
 })
 
-test('Attach file without local tools: the chip says the Manager can\'t open it', async () => {
-  const t = await start({ pickFile: async () => '/tmp/x.txt', localTools: () => false })
+test('Attach file: removed from the tray it is not sent; a server refusal keeps it with the reason', async () => {
+  const t = await start({ attachments: ['screenshot', 'file'], pickFile: async () => ['/tmp/a.pdf', '/tmp/b.pdf'], attachmentError: 'attachment_too_large' })
   await t.ipc.emit('cma-island:action', t.win, 'attach')
-  assert.equal(t.composer().attachments.file.readable, false)
+  const [a] = t.composer().attachments.files
+  t.ipc.emit('cma-island:attachment', t.win, { op: 'remove', what: `file:${a.id}` })
+  assert.deepEqual(t.composer().attachments.files.map((f) => f.name), ['b.pdf'])
+  assert.equal(await t.ipc.emit('cma-island:send', t.win, ''), false)
+  assert.deepEqual(t.sends[0][1].files.map((f) => f.name), ['b.pdf'])
+  assert.deepEqual(t.composer().attachments.files.map((f) => f.name), ['b.pdf'], 'kept for another try')
+  assert.deepEqual(t.composer().attachments.refusals, [{ reason: 'plan.pdf is over the 20 MB limit.' }])
+})
+
+test('Attach file on a server that takes no files: it says so, and no dialog opens', async () => {
+  let asked = 0
+  const t = await start({ pickFile: async () => { asked++; return ['/tmp/x.txt'] } })
+  await t.ipc.emit('cma-island:action', t.win, 'attach')
+  assert.equal(asked, 0)
+  assert.equal(t.composer().attachments.notice.message, A.NOTICES.no_files)
+})
+
+test('dropped or pasted files: staged within the limits, the refusal reasons inline', async () => {
+  const t = await start({ attachments: ['screenshot', 'file'] })
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+  const files = Array.from({ length: 6 }, (_, i) => ({ name: `shot-${i}.png`, type: 'image/png', size: 4, data: png }))
+  await t.ipc.emit('cma-island:stage-files', t.win, [...files, { name: 'huge.mov', type: 'video/quicktime', size: 30 * 1024 * 1024, data: null }])
+  const a = t.composer().attachments
+  assert.equal(a.files.length, 5)
+  assert.deepEqual(a.refusals.map((r) => r.reason), ['shot-5.png wasn’t added: 5 files per message.', 'huge.mov is over the 20 MB limit.'])
 })
 
 test('Record screen: starts the recorder and collapses to the pill; the pill shows the timer; its click stops', async () => {
@@ -358,7 +382,7 @@ test('a recording the OS refused: the notice (with the settings button on macOS)
 
 test('while a dialog has the focus the island stays open', async () => {
   let release
-  const t = await start({ pickFile: () => new Promise((resolve) => { release = resolve }) })
+  const t = await start({ attachments: ['screenshot', 'file'], pickFile: () => new Promise((resolve) => { release = resolve }) })
   const pending = t.ipc.emit('cma-island:action', t.win, 'attach')
   t.win.emit('blur')
   assert.equal(t.layout().composing, true, 'not closed by the dialog taking focus')

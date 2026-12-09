@@ -798,6 +798,43 @@
 
   const line = (className, text) => el('p', className, text)
 
+  // A bubble's words and attachments. The Manager's replies are markdown
+  // (chat-markdown.js: safe nodes only, links to main, Copy through main);
+  // plain text stays one text node, so a streaming reply patches in place.
+  // Attachments are thumbnails and file cards (chat-attachments.js), names
+  // only. `bodies` keeps each bubble's text (its textContent is not, once
+  // drawn as markdown).
+  const md = window.ChatMarkdown
+  const att = window.ChatAttachments
+  const mdOptions = { onCopy: (text) => api.copy && api.copy(text), onLink: (href) => api.openLink && api.openLink(href) }
+  const openAttachment = (url) => api.openAttachment && api.openAttachment(url)
+  const bodies = new WeakMap()
+  const painted = new WeakMap()
+  const bodyOf = (node) => (bodies.has(node) ? bodies.get(node) : node.textContent)
+  function paintLine (node, text, attachments = null, markdown = false) {
+    const body = String(text || '')
+    const list = Array.isArray(attachments) && attachments.length ? attachments : null
+    const sig = `${markdown ? 1 : 0}\u0000${body}\u0000${list ? JSON.stringify(list.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}`
+    bodies.set(node, body)
+    if (painted.get(node) === sig) return
+    painted.set(node, sig)
+    const rich = Boolean(markdown && md && md.hasMarkdown(body))
+    node.classList.toggle('is-md', rich)
+    const cards = list && att ? att.attachmentNodes(list, document, { onOpen: openAttachment }) : null
+    if (!rich && !cards) {
+      const first = node.firstChild
+      if (first && first.nodeType === 3 && !first.nextSibling) { if (first.data !== body) first.data = body } else node.textContent = body
+      return
+    }
+    const parts = rich ? [md.render(body, document, mdOptions)] : body ? [document.createTextNode(body)] : []
+    node.replaceChildren(...parts, ...(cards ? [cards] : []))
+  }
+  function messageLine (className, text, attachments, markdown) {
+    const node = el('div', className)
+    paintLine(node, text, attachments, markdown)
+    return node
+  }
+
   // A reply with a code block (a ``` fence) or a table (a | row over a
   // |---| rule) is marked is-rich; it stays in the same bubble, at the same
   // max width as every other.
@@ -814,8 +851,9 @@
       const side = sideOf(node)
       if (!side) { prev = null; continue }
       // The reply by its whole text: one being revealed is still short.
-      node.classList.toggle('is-rich', isRich(node === replyEl && replyBody != null ? replyBody : node.textContent))
-      const shape = window.ChatFormat ? window.ChatFormat.bubbleShape(node === replyEl && replyBody != null ? replyBody : node.textContent) : null
+      const body = node === replyEl && replyBody != null ? replyBody : bodyOf(node)
+      node.classList.toggle('is-rich', isRich(body))
+      const shape = window.ChatFormat && !node.querySelector('.msg-attachments') ? window.ChatFormat.bubbleShape(body) : null
       node.classList.toggle('is-short', shape === 'short')
       node.classList.toggle('is-emoji', shape === 'emoji')
       const start = !prev || sideOf(prev) !== side
@@ -949,13 +987,13 @@
   // motion: all at once.
   function reveal (node, text) {
     cancelAnimationFrame(revealFrame)
-    if (reducedMotion()) { node.textContent = text; return }
+    if (reducedMotion()) { paintLine(node, text, null, true); return }
     const rate = Math.max(90, text.length / 1.5)
     const t0 = performance.now()
-    node.textContent = ''
+    paintLine(node, '', null, true)
     const step = () => {
       const n = Math.min(text.length, Math.ceil(((performance.now() - t0) / 1000) * rate))
-      node.textContent = text.slice(0, n)
+      paintLine(node, text.slice(0, n), null, true)
       followReply()
       reportHeight()
       if (n < text.length) revealFrame = requestAnimationFrame(step)
@@ -964,7 +1002,7 @@
   }
 
   function updateComposerButtons () {
-    const hasText = composeEls.input.value.trim().length > 0 || Boolean(composerState?.attachments?.screenshot) || Boolean(composerState?.attachments?.file)
+    const hasText = composeEls.input.value.trim().length > 0 || Boolean(composerState?.attachments?.screenshot) || Boolean(composerState?.attachments?.files?.length)
     composeEls.send.disabled = !hasText || sending || Boolean(composerState?.awaiting)
   }
 
@@ -994,25 +1032,28 @@
     const nodes = []
     const history = Array.isArray(cv.history) ? cv.history : []
     for (const m of history) {
-      nodes.push(line(m.role === 'user' ? 'compose-line is-mine' : 'compose-line is-theirs', m.body))
+      const mine = m.role === 'user'
+      nodes.push(messageLine(mine ? 'compose-line is-mine' : 'compose-line is-theirs', m.body, m.attachments, !mine))
     }
     if (!cv.sent) {
       replyEl = null
       replyId = null
     } else {
-      nodes.push(line('compose-line is-sent', cv.sent.body))
+      // The sent line: the words, and the files going up with them (main's
+      // `outgoing` thumbnails until the server's own come back).
+      nodes.push(messageLine('compose-line is-sent', cv.sent.body, cv.sent.attachments || cv.outgoing, false))
       if (cv.reply) {
         if (cv.reply.id !== replyId || !replyEl) {
           replyId = cv.reply.id
-          replyEl = line('compose-line is-reply', '')
+          replyEl = messageLine('compose-line is-reply', '', null, true)
           // Streaming in (the server's beats as they are written): what has
           // arrived is just there. A reply that arrives whole is revealed.
           replyStreamed = cv.reply.streaming === true
-          if (replyStreamed) { cancelAnimationFrame(revealFrame); replyEl.textContent = cv.reply.body } else reveal(replyEl, cv.reply.body)
+          if (replyStreamed) { cancelAnimationFrame(revealFrame); paintLine(replyEl, cv.reply.body, cv.reply.attachments, true) } else reveal(replyEl, cv.reply.body)
         } else if (replyStreamed) {
           // The same reply, grown (or settled): set in place, never revealed
           // a second time, so nothing flickers or re-types.
-          if (replyEl.textContent !== cv.reply.body) { replyEl.textContent = cv.reply.body; reportHeight() }
+          if (bodyOf(replyEl) !== cv.reply.body) { paintLine(replyEl, cv.reply.body, cv.reply.attachments, true); reportHeight() }
         }
         replyEl.toggleAttribute('data-streaming', cv.reply.streaming === true)
         nodes.push(replyEl)
@@ -1041,7 +1082,7 @@
 
   async function sendComposed () {
     const text = composeEls.input.value.trim()
-    const attached = Boolean(composerState?.attachments?.screenshot || composerState?.attachments?.file)
+    const attached = Boolean(composerState?.attachments?.screenshot || composerState?.attachments?.files?.length)
     if ((!text && !attached) || sending || composerState?.awaiting) return
     sending = true
     // The typed text goes up as the sent line now, with the dots under it;
@@ -1133,14 +1174,13 @@
       row.append(el('span', 'chip-text', a.screenshot.source === 'window' ? 'Screenshot of a window' : 'Screenshot'), chipX('screenshot', 'Remove the screenshot'))
       nodes.push(row)
     }
-    if (a.file) {
-      const row = el('div', 'chip-row')
-      row.append(icon('clip'), el('span', 'chip-text', a.file.name), revealButton('file', revealLabel), chipX('file', 'Remove the file'))
-      row.title = a.file.shown
-      nodes.push(row)
-      nodes.push(el('p', 'chip-hint', a.file.readable
-        ? 'Sends where the file is, not the file. The Manager asks before opening it.'
-        : 'Turn on Computer → Allow Bots to Ask to Use This Computer so the Manager can open it.'))
+    // The staged files (attached, dropped, pasted): name, size, thumbnail,
+    // remove; then why any was turned away.
+    if (att && ((a.files && a.files.length) || (a.refusals && a.refusals.length))) {
+      const tray = el('div', 'attach-tray')
+      tray.setAttribute('aria-label', 'Files for your next message')
+      tray.append(...att.trayNodes(a.files, a.refusals, document, { onRemove: (id) => api.attachment('remove', `file:${id}`) }))
+      nodes.push(tray)
     }
     if (a.saved) {
       const row = el('div', 'chip-row')
@@ -1171,6 +1211,40 @@
     }
     attachEl.replaceChildren(...nodes)
   }
+
+  // --- Drop and paste files on the composer ----------------------------------
+  // Read here (a pasted picture has no file anywhere else), sent to main,
+  // which stages them within the limits and shows the tray.
+  const composeEl = $('[data-role="compose"]')
+  const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files')
+  async function stageFrom (fileList) {
+    if (!att || typeof api.stageFiles !== 'function' || !fileList || !fileList.length) return
+    const files = await att.readFiles(fileList, att.LIMITS).catch(() => [])
+    if (files.length) await Promise.resolve(api.stageFiles(files)).catch(() => {})
+  }
+  if (composeEl) {
+    let depth = 0
+    composeEl.addEventListener('dragenter', (event) => { if (!hasFiles(event)) return; event.preventDefault(); depth++; composeEl.classList.add('is-drop-target') })
+    composeEl.addEventListener('dragover', (event) => { if (!hasFiles(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy' })
+    composeEl.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) composeEl.classList.remove('is-drop-target') })
+    composeEl.addEventListener('drop', (event) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+      depth = 0
+      composeEl.classList.remove('is-drop-target')
+      stageFrom(event.dataTransfer.files)
+    })
+  }
+  // A file dropped anywhere else is not a navigation.
+  document.addEventListener('dragover', (event) => { if (hasFiles(event)) event.preventDefault() })
+  document.addEventListener('drop', (event) => { if (hasFiles(event)) event.preventDefault() })
+  composeEls.input.addEventListener('paste', (event) => {
+    const files = event.clipboardData?.files
+    if (!files || !files.length) return
+    // Pictures and files go to the tray; text on the clipboard still pastes.
+    if (!event.clipboardData.getData('text/plain')) event.preventDefault()
+    stageFrom(files)
+  })
 
   // --- The actions menu ("+") -------------------------------------------------
   // The same items as island-actions.js MENU (test/island-actions.test.js

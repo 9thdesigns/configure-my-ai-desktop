@@ -22,7 +22,7 @@ function stubBridge () {
   const on = (name) => (fn) => { cma[name] = fn }
   const call = (name) => (...args) => { cma.calls.push([name, ...args]) }
   window.cmaWidget = {
-    ...Object.fromEntries(['ready', 'drag', 'open', 'collapse', 'contextMenu', 'picker', 'workspaceMenu', 'pin', 'openInApp'].map((n) => [n, call(n)])),
+    ...Object.fromEntries(['ready', 'drag', 'open', 'collapse', 'contextMenu', 'picker', 'workspaceMenu', 'pin', 'openInApp', 'openLink', 'openAttachment', 'copy'].map((n) => [n, call(n)])),
     onState: on('state'),
     onLayout: on('layout'),
     onConversation: on('conversation'),
@@ -237,4 +237,25 @@ pageTest('chat: a long-open popover keeps at most 200 rows, dropping the oldest'
   assert.equal(all.length, 200)
   assert.equal(all[0], msg(16).body)
   assert.equal(all.at(-1), msg(215).body)
+})
+
+pageTest('chat: a reply in markdown is drawn as markdown; a message\'s screenshot is its thumbnail and a file its card', async (page) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  await page.route('https://configuremyai.com/desktop/attachments/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: png }))
+  await openChat(page)
+  await push(page, { bot_id: 'bot-1', history: true, pending: null, messages: [
+    { id: 'u1', role: 'user', body: 'Shared my screen', created_at: null, screenshot: true, attachments: [{ kind: 'screenshot', name: 'screenshot.png', mime: 'image/png', url: 'https://configuremyai.com/desktop/attachments/s/screenshot.png' }] },
+    { id: 'u2', role: 'user', body: '', created_at: null, attachments: [{ kind: 'file', name: 'report.pdf', mime: 'application/pdf', size: 4096, url: 'https://configuremyai.com/desktop/attachments/r/report.pdf' }] },
+    { id: 'a1', role: 'assistant', body: '**Done.**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n[link](https://example.com)', created_at: null },
+  ] })
+  await flush(page)
+  assert.equal(await page.locator('.message.has-screenshot .att-thumb img').getAttribute('src'), 'https://configuremyai.com/desktop/attachments/s/screenshot.png')
+  assert.equal(await page.locator('.message.has-screenshot').evaluate((n) => getComputedStyle(n, '::before').content), 'none', 'no "Screenshot" label over a picture')
+  assert.match(await page.locator('.message .att-card[title="report.pdf"]').textContent(), /report\.pdf4 KB/)
+  const reply = page.locator('.message.is-assistant.is-md')
+  assert.equal(await reply.locator('strong').textContent(), 'Done.')
+  assert.equal(await reply.locator('.md-table-scroll table td').count(), 2)
+  await reply.locator('a').click()
+  await page.locator('.message .att-card[title="report.pdf"]').click()
+  assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'openLink' || c[0] === 'openAttachment')), [['openLink', 'https://example.com'], ['openAttachment', 'https://configuremyai.com/desktop/attachments/r/report.pdf']])
 })

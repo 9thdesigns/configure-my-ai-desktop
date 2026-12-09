@@ -437,7 +437,7 @@ test('a message\'s screenshot is kept with its size, and a url only on our origi
     ],
   }, 'manager')
   assert.deepEqual(conv.messages.map((m) => m.id), ['u1', 'u2', 'a1'], 'an empty message with no screenshot is dropped')
-  assert.deepEqual(conv.messages[0].attachments, [{ kind: 'screenshot', mime: 'image/png', width: 1440, height: 900, url: 'https://configuremyai.com/rails/active_storage/a.png' }])
+  assert.deepEqual(conv.messages[0].attachments, [{ kind: 'screenshot', mime: 'image/png', name: 'Screenshot', size: 0, width: 1440, height: 900, url: 'https://configuremyai.com/rails/active_storage/a.png' }])
   assert.equal(conv.messages[0].screenshot, true)
   assert.equal(conv.messages[1].attachments[0].url, null, 'off-origin url dropped')
   assert.equal(conv.messages[1].body, SCREENSHOT_ONLY_BODY)
@@ -458,5 +458,5 @@ test('the thread marks a bubble that carried a screenshot', () => {
   assert.equal(byKey.u1.screenshot, true)
   assert.equal(byKey.a1.screenshot, undefined)
   assert.equal(byKey['out:1'].screenshot, true)
-  assert.match(read('widget.css'), /\.message\.has-screenshot::before/)
+  assert.match(read('widget.css'), /\.message\.has-screenshot:not\(\.has-attachments\)::before/)
 })

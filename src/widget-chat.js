@@ -11,6 +11,8 @@
 //
 //   GET  /desktop/widget/bots/:id/messages?limit=20[&conversation_id=…]
 //   POST /desktop/widget/bots/:id/messages   { body, attachments?, conversation_id? }
+//        (or multipart, with the staged files as files[] — 5 per message,
+//         20 MB each, as widget.json's chat_attachment_limits says)
 //   POST /desktop/widget/bots/:id/answer     { pending_id?, option_ids, text, conversation_id? } | { pending_id?, skip: true, … }
 //   POST /desktop/widget/bots/:id/approval   { pending_id?, decision, conversation_id? }
 //
@@ -44,6 +46,7 @@
 
 const { validId, cleanText, validAppUrl, validOptions, botById, stateLabel } = require('./widget-state')
 const { isAppAssetUrl } = require('./url-policy')
+const { baseName, mimeFor, isImage } = require('./chat-attachments')
 
 const MESSAGE_LIMIT = 20
 // The server's ceiling for ?limit= (Desktop::WidgetConversation::MAX_LIMIT).
@@ -75,6 +78,8 @@ const STEP_STATES = Object.freeze({
   pending: 'pending', queued: 'pending', waiting: 'pending',
 })
 const ATTACHMENT_TIMEOUT_MS = 60_000
+// Up to five files of 20 MB each.
+const UPLOAD_TIMEOUT_MS = 300_000
 // Must match SCREENSHOT_ONLY_BODY in widget-view.js (the optimistic bubble).
 const SCREENSHOT_ONLY_BODY = 'Shared my screen'
 
@@ -112,29 +117,42 @@ function validTime (value) {
   return Number.isFinite(t) ? new Date(t).toISOString() : null
 }
 
-// A message's attachments (the screenshot a user shared): kind, size, and
-// a url only when it is on our own origin. Nothing else is kept.
+// A message's attachments: the screenshot a user shared ('screenshot'), a
+// picture ('image') or any other file ('file'). Kind, type, the file's name
+// (never a path), size, dimensions, and a url only when it is on our own
+// origin. Nothing else is kept.
+const ATTACHMENT_KINDS = Object.freeze(['screenshot', 'image', 'file'])
+const MAX_ATTACHMENTS = 10
 function validAttachments (input) {
   if (!Array.isArray(input)) return []
-  return input.slice(0, 4).filter((a) => a && typeof a === 'object' && a.kind === 'screenshot').map((a) => ({
-    kind: 'screenshot',
-    mime: a.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png',
-    width: Math.max(0, Math.trunc(Number(a.width)) || 0),
-    height: Math.max(0, Math.trunc(Number(a.height)) || 0),
-    url: typeof a.url === 'string' && isAppAssetUrl(a.url) ? a.url : null,
-  }))
+  return input.slice(0, MAX_ATTACHMENTS).filter((a) => a && typeof a === 'object' && ATTACHMENT_KINDS.includes(a.kind)).map((a) => {
+    const screenshot = a.kind === 'screenshot'
+    const type = typeof a.mime === 'string' ? a.mime : a.content_type
+    const mime = screenshot ? (type === 'image/jpeg' ? 'image/jpeg' : 'image/png') : mimeFor(String(a.name || ''), type)
+    return {
+      kind: a.kind === 'image' && !isImage(mime) ? 'file' : a.kind,
+      mime,
+      name: baseName(typeof a.name === 'string' ? a.name : screenshot ? 'Screenshot' : 'file'),
+      size: Math.max(0, Math.trunc(Number(a.size)) || 0),
+      width: Math.max(0, Math.trunc(Number(a.width)) || 0),
+      height: Math.max(0, Math.trunc(Number(a.height)) || 0),
+      url: typeof a.url === 'string' && isAppAssetUrl(a.url) ? a.url : null,
+    }
+  })
 }
 
 function validMessage (input) {
   if (!input || typeof input !== 'object') return null
   const id = validId(input.id)
   const attachments = validAttachments(input.attachments)
-  const screenshot = attachments.length > 0
-  // A screenshot sent with no words still shows as a bubble.
-  const body = cleanBody(input.body, MAX_BODY) || (screenshot ? SCREENSHOT_ONLY_BODY : '')
-  if (!id || !body) return null
+  const screenshot = attachments.some((a) => a.kind === 'screenshot')
+  // A screenshot sent with no words still shows as a bubble; files with no
+  // words are their cards alone.
+  const body = cleanBody(input.body, MAX_BODY) || (screenshot && attachments.length === 1 ? SCREENSHOT_ONLY_BODY : '')
+  if (!id || (!body && !attachments.length)) return null
   const message = { id, role: ROLES.includes(input.role) ? input.role : 'assistant', body, created_at: validTime(input.created_at) }
-  return screenshot ? { ...message, screenshot: true, attachments } : message
+  if (!attachments.length) return message
+  return screenshot ? { ...message, screenshot: true, attachments } : { ...message, attachments }
 }
 
 // The server refused the attachment (the confirmed contract): 413
@@ -146,6 +164,13 @@ function attachmentError (res) {
   const code = res.json && typeof res.json === 'object' ? res.json.error : null
   if (ATTACHMENT_ERRORS.includes(code)) return code
   return res.status === 413 ? 'attachment_too_large' : null
+}
+
+// The server's sentence for that refusal ("report.pdf is over the 20 MB
+// limit."), plain text, for the tray; '' when it sent none.
+function attachmentMessage (res) {
+  const message = res && res.json && typeof res.json === 'object' ? res.json.message : null
+  return cleanText(message, 300)
 }
 
 function validPending (input) {
@@ -231,20 +256,56 @@ function conversationFrom (input, expectedBotId) {
 // rides as `request_id`: the server answers a repeat with the thread and
 // message the first POST made, so a send whose answer was lost never makes
 // a second thread (Manager::Turn).
-function composeFrom (input, { attachment = null, conversationId = null, newThread = false, requestId = null } = {}) {
+//
+// `files` are the files main holds staged for this chat (staged-files.js:
+// [{ name, mime, bytes }]); with them the message goes as multipart
+// `files[]` (multipartBody) and the text may be empty. Their names are file
+// names only; nothing about where they were on this computer is sent.
+function composeFrom (input, { attachment = null, conversationId = null, newThread = false, requestId = null, files = null } = {}) {
   if (!input || typeof input !== 'object') return null
   const botId = validId(input.bot_id)
   const body = cleanBody(input.body, MAX_COMPOSE)
-  if (!botId || (!body && !attachment)) return null
+  const uploads = (Array.isArray(files) ? files : [])
+    .filter((f) => f && f.bytes instanceof Uint8Array && f.bytes.length > 0)
+    .map((f) => ({ name: baseName(f.name), mime: mimeFor(f.name, f.mime), bytes: f.bytes }))
+  if (!botId || (!body && !attachment && !uploads.length)) return null
   const fresh = newThread === true && !validId(conversationId) ? { new_thread: true } : {}
   const once = typeof requestId === 'string' && REQUEST_ID.test(requestId) ? { request_id: requestId } : {}
   return {
     botId,
     path: botPath(botId, 'messages'),
     body: pinTo(attachment ? { body, attachments: [attachment], ...fresh, ...once } : { body, ...fresh, ...once }, conversationId),
+    ...(uploads.length ? { files: uploads } : {}),
     // An upload of a few MB needs longer than a text reply.
-    ...(attachment ? { timeoutMs: ATTACHMENT_TIMEOUT_MS } : {}),
+    ...(attachment || uploads.length ? { timeoutMs: uploads.length ? UPLOAD_TIMEOUT_MS : ATTACHMENT_TIMEOUT_MS } : {}),
   }
+}
+
+// The fields as form-data names: { body, attachments: [{ kind, … }] } →
+// [['body', …], ['attachments[0][kind]', …]] (Rails reads them back as the
+// same params). Strings, numbers and booleans only.
+function formFields (value, prefix = '') {
+  if (value === null || value === undefined) return []
+  if (Array.isArray(value)) return value.flatMap((v, i) => formFields(v, `${prefix}[${i}]`))
+  if (typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => formFields(v, prefix ? `${prefix}[${k}]` : k))
+  return [[prefix, String(value)]]
+}
+
+// A multipart/form-data body: the message's fields, then each file as
+// `files[]`. → { body: Buffer, contentType }.
+function multipartBody (fields, files, boundary = `----cma${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`) {
+  const quote = (v) => String(v).replace(/[\r\n"]/g, (c) => (c === '"' ? '%22' : ' '))
+  const parts = []
+  for (const [name, value] of formFields(fields)) {
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${quote(name)}"\r\n\r\n${value}\r\n`, 'utf8'))
+  }
+  for (const f of files || []) {
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="files[]"; filename="${quote(baseName(f.name))}"\r\nContent-Type: ${mimeFor(f.name, f.mime)}\r\n\r\n`, 'utf8'))
+    parts.push(Buffer.from(f.bytes))
+    parts.push(Buffer.from('\r\n'))
+  }
+  parts.push(Buffer.from(`--${boundary}--\r\n`))
+  return { body: Buffer.concat(parts), contentType: `multipart/form-data; boundary=${boundary}` }
 }
 
 // Can the widget answer this bot's pending card itself? Questions, yes —
@@ -344,6 +405,10 @@ module.exports = {
   SCREENSHOT_ONLY_BODY,
   ATTACHMENT_ERRORS,
   attachmentError,
+  attachmentMessage,
+  multipartBody,
+  formFields,
+  UPLOAD_TIMEOUT_MS,
   messagesPath,
   botPath,
   cleanBody,
