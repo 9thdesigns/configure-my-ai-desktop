@@ -42,7 +42,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { validId, dockBots, stateLabel, focusedBot } = require('./widget-state')
-const { popoverConversation, actionIn } = require('./widget-chat')
+const { popoverConversation, actionIn, interruptedIn } = require('./widget-chat')
 const { isPaused, reorder, seatContextMenuTemplate, pickerBots, dockFull, MAX_PINNED } = require('./widget-seats')
 const { UNSUPPORTED_RETRY_MS, rendererThreads, threadUrl } = require('./widget-threads')
 const { workspaceMenuItems, currentWorkspace } = require('./workspaces')
@@ -1380,6 +1380,20 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
       if (fromWidget(event)) prefs.set({ shareScreen: on === true })
     })
     ipcMain.handle('cma-widget:decide', reply((input) => feed.decide(input, pinOptions(validId(input?.bot_id)))))
+    // Resume interrupted work (chat-interrupted.js): the page sends the bot
+    // and the piece's id, main POSTs the path it validated for that piece
+    // in the conversation the chat shows. Answers the fresh popover, with
+    // `resume_error` (the server's sentence) when it was refused.
+    ipcMain.handle('cma-widget:resume', async (event, input) => {
+      const id = validId(input && input.bot_id)
+      if (!fromWidget(event) || !id || !shownConversation || shownConversation.botId !== id) return null
+      const piece = interruptedIn(shownConversation.conversation, typeof input.piece_id === 'string' ? input.piece_id : null)
+      if (!piece) return null
+      const result = await feed.resumePiece(id, piece.path, pinOptions(id)).catch(() => null)
+      if (!result) return null
+      const view = result.conversation ? await popoverFor(id, result.conversation) : null
+      return result.error ? { ...(view || {}), resume_error: result.error } : view
+    })
   }
 
   return {

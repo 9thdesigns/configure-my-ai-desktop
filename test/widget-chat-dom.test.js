@@ -31,6 +31,7 @@ function stubBridge () {
     sendMessage: async (botId, body) => (cma.sendResult ? cma.sendResult(botId, body) : null),
     answer: async () => null,
     decide: async (input) => { cma.calls.push(['decide', input]); return null },
+    resume: async (botId, pieceId) => { cma.calls.push(['resume', botId, pieceId]); return cma.resumeResult ? cma.resumeResult(botId, pieceId) : null },
   }
   // Every mutation under the popover, by kind; message-node removals apart.
   cma.counts = { removed: 0, removedMessages: 0, removedDelivery: 0, added: 0, characterData: 0, attributes: 0 }
@@ -284,6 +285,28 @@ pageTest('chat: a reply\'s action cards under its words; Open sends the bot and 
   await row.locator('.action-open').click()
   assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'openAction')), [['openAction', 'bot-1', '31']])
   assert.equal(await page.locator('[data-role="messages"] .message .action-card').count(), 1, 'only the reply that has cards')
+})
+
+pageTest('chat: interrupted work shows above the card with Resume; a refusal shows the server\'s sentence; resumed, it goes', async (page) => {
+  const item = { id: '501', title: 'Draft the Q3 report', worker: 'Research bot', summary: 'Got through two of five sections.', finished_at: null }
+  await openChat(page, thread(1, 2, { interrupted: [item] }))
+  assert.equal(await page.isVisible('[data-role="interrupted"]'), true)
+  assert.equal(await page.textContent('.chat-interrupted__line'), 'Interrupted before it finished · Draft the Q3 report')
+  assert.equal(await page.textContent('.chat-interrupted__detail'), 'Research bot — Got through two of five sections.')
+  await page.evaluate((item) => { window.__cma.resumeResult = (botId) => ({ bot_id: botId, history: true, pending: null, messages: [], interrupted: [item], resume_error: 'Research bot is paused.' }) }, item)
+  await page.click('[data-role="resume"]')
+  await flush(page)
+  assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'resume')), [['resume', 'bot-1', '501']])
+  assert.equal(await page.textContent('.error-line'), 'Research bot is paused.')
+  assert.equal(await page.isVisible('[data-role="resume"]'), true, 'still there to try again')
+  await page.evaluate(() => { window.__cma.resumeResult = (botId) => ({ bot_id: botId, history: true, pending: null, messages: [], running_work: [{ id: 'w1', title: 'Draft the Q3 report' }] }) })
+  await page.click('[data-role="resume"]')
+  await flush(page)
+  assert.equal(await page.isVisible('[data-role="interrupted"]'), false)
+  assert.equal(await page.$('.error-line'), null)
+  // An older server: no key, nothing drawn.
+  await push(page, thread(1, 2))
+  assert.equal(await page.isVisible('[data-role="interrupted"]'), false)
 })
 
 pageTest('chat: a Manager proposal the server offers it on shows "Always allow" between Decline and Approve, and sends it', async (page) => {

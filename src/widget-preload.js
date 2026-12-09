@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('cmaWidget', {
   sendMessage: (botId, body) => ipcRenderer.invoke('cma-widget:send', { bot_id: botId, body }),
   answer: (payload) => ipcRenderer.invoke('cma-widget:answer', payload),
   decide: (payload) => ipcRenderer.invoke('cma-widget:decide', payload),
+  resume: (botId, pieceId) => ipcRenderer.invoke('cma-widget:resume', { bot_id: String(botId), piece_id: String(pieceId) }),
   shareScreen: (botId, reason) => ipcRenderer.invoke('cma-widget:share-screen', { bot_id: botId, reason }),
   discardScreen: (botId) => ipcRenderer.send('cma-widget:discard-screen', botId),
   // Files dropped or pasted on the composer, read by the page; main stages

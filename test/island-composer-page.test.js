@@ -33,6 +33,7 @@ function stubBridge () {
     send: async (text) => { cma.calls.push(['send', text]); return cma.hold ? new Promise((resolve) => { cma.release = resolve }) : cma.sendResult },
     answer: async () => false,
     decide: async () => false,
+    resume: async (id) => { cma.calls.push(['resume', id]); return cma.resumeResult || { ok: true } },
   }
 }
 
@@ -634,4 +635,23 @@ pageTest('notice: one quiet line under the reply, "Sign in again" sends the mess
   await push({ id: 's1', body: 'Answering here instead.', streaming: false, notice })
   await page.clock.runFor(50)
   assert.equal(await page.locator('.compose-line.is-reply .notice-action').textContent(), 'Sign in again')
+})
+
+pageTest('interrupted work in the Manager\'s thread: a row with Resume above the composer; a refusal says why', async (page) => {
+  const item = { id: '501', title: 'Draft the Q3 report', worker: null, summary: null, finished_at: null }
+  await open(page, { ...COMPOSER, interrupted: [item] })
+  await page.clock.runFor(800)
+  assert.equal(await page.isVisible('[data-role="interrupted"]'), true)
+  assert.equal(await page.textContent('[data-role="interrupted"] .chat-interrupted__line'), 'Interrupted before it finished · Draft the Q3 report')
+  const rowBox = await box(page, '[data-role="interrupted"]')
+  const formBox = await box(page, '[data-role="composer"]')
+  assert.ok(rowBox.y + rowBox.height <= formBox.y + 1, 'above the composer')
+  await page.evaluate(() => { window.__cma.resumeResult = { ok: false, error: 'Your computer\'s free time is used up for today.' } })
+  await page.locator('[data-role="resume"]').evaluate((b) => b.click())
+  await page.clock.runFor(50)
+  assert.deepEqual(await calls(page, 'resume'), [['resume', '501']])
+  assert.equal(await page.textContent('.chat-interrupted__error'), 'Your computer\'s free time is used up for today.')
+  // Main pushes the thread without it once resumed: the row goes.
+  await page.evaluate((c) => window.__cma.composer(c), COMPOSER)
+  assert.equal(await page.isVisible('[data-role="interrupted"]'), false)
 })

@@ -16,6 +16,7 @@
 
 const directives = require('./chat-directives')
 const { rendererActions } = require('./chat-actions')
+const { rendererInterrupted } = require('./chat-interrupted')
 const { rendererNotice } = require('./widget-chat')
 
 const MANAGER_ID = 'manager'
@@ -193,6 +194,9 @@ function composerView ({ manager, conversation, sent = null, awaiting = false, e
     error: ['send', 'timeout'].includes(error) ? error : null,
     fresh: Boolean(fresh),
     ...(conversation && conversation.working ? { working: conversation.working } : {}),
+    // Handed-off work that stopped before it finished, with Resume (the
+    // page gets the ids and words; main keeps the paths).
+    ...(!fresh && conversation && Array.isArray(conversation.interrupted) && conversation.interrupted.length ? { interrupted: rendererInterrupted(conversation.interrupted) } : {}),
   }
 }
 
