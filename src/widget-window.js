@@ -1388,6 +1388,7 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
       if (!fromWidget(event) || !id || !shownConversation || shownConversation.botId !== id) return null
       const url = voiceMemoUrlIn(shownConversation.conversation, typeof input.message_id === 'string' ? input.message_id : null)
       return url ? fetchAudio(url).catch(() => null) : null
+    })
     // Resume interrupted work (chat-interrupted.js): the page sends the bot
     // and the piece's id, main POSTs the path it validated for that piece
     // in the conversation the chat shows. Answers the fresh popover, with

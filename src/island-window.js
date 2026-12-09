@@ -1616,6 +1616,8 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     handle('cma-island:voice-memo', async (_s, messageId) => {
       const url = voiceMemoUrlIn(managerConversation, typeof messageId === 'string' ? messageId : null)
       return url ? fetchAudio(url).catch(() => null) : null
+    })
+
     // Resume interrupted work in the Manager's thread (chat-interrupted.js).
     // The page sends only the piece's id; the path is the one main
     // validated in the Manager's conversation. Answers { ok } or

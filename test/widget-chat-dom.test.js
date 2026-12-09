@@ -337,6 +337,8 @@ pageTest('chat: a voice memo being made, or one that failed, keeps the words wit
   await page.click('[data-role="memo-play"]')
   await page.waitForSelector('.voice-memo__error:not([hidden])')
   assert.match(await page.textContent('.voice-memo__error'), /Couldn’t load this voice memo/)
+})
+
 pageTest('chat: interrupted work shows above the card with Resume; a refusal shows the server\'s sentence; resumed, it goes', async (page) => {
   const item = { id: '501', title: 'Draft the Q3 report', worker: 'Research bot', summary: 'Got through two of five sections.', finished_at: null }
   await openChat(page, thread(1, 2, { interrupted: [item] }))
