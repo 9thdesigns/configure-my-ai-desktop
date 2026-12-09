@@ -270,3 +270,14 @@ test('the Manager\'s reply read in the composer is not "New message" once it clo
   store.set(responded(calm, 'm1'))
   assert.notEqual(view().mode, 'message')
 })
+
+test('"Always allow" on the island\'s Manager approval comes from the Manager\'s conversation, for that same card only', () => {
+  const view = { idle: false, mode: 'approval', bot: { id: 'mgr-1', name: 'Max' }, pending: { id: 'run-7', kind: 'approval', prompt: 'Run it?', actionable: true } }
+  const conversation = { pending: { id: 'run-7', kind: 'approval', always_allow: true, always_allow_label: 'Always allow for Research bot' } }
+  assert.deepEqual(I.withAlwaysAllow(view, conversation, 'mgr-1').pending, { ...view.pending, always_allow: true, always_allow_label: 'Always allow for Research bot' })
+  assert.equal(I.withAlwaysAllow(view, { pending: { ...conversation.pending, id: 'run-8' } }, 'mgr-1'), view, 'another card')
+  assert.equal(I.withAlwaysAllow(view, { pending: { id: 'run-7', kind: 'approval' } }, 'mgr-1'), view, 'not offered')
+  assert.equal(I.withAlwaysAllow(view, conversation, 'someone-else'), view, 'not the Manager')
+  assert.equal(I.withAlwaysAllow(view, null, 'mgr-1'), view)
+  assert.equal(I.withAlwaysAllow(null, conversation, 'mgr-1'), null)
+})

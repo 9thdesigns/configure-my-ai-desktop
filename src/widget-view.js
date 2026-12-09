@@ -1548,7 +1548,17 @@
       decline.type = approve.type = 'button'
       decline.addEventListener('click', () => decide('decline'))
       approve.addEventListener('click', () => decide('approve'))
-      actions.append(decline, approve)
+      // A Manager proposal a rule may cover: save the rule and confirm.
+      if (pending.always_allow) {
+        const always = el('button', 'btn', pending.always_allow_label || 'Always allow')
+        always.type = 'button'
+        always.dataset.role = 'always-allow'
+        always.title = 'Run this without asking from now on. You can revoke it in Manager settings.'
+        always.addEventListener('click', () => decide('always_allow'))
+        actions.append(decline, always, approve)
+      } else {
+        actions.append(decline, approve)
+      }
       pendingEl.append(actions)
       return reportLayout()
     }

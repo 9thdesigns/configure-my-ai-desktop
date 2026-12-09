@@ -30,7 +30,7 @@ function stubBridge () {
     reportHitRects () {},
     sendMessage: async (botId, body) => (cma.sendResult ? cma.sendResult(botId, body) : null),
     answer: async () => null,
-    decide: async () => null,
+    decide: async (input) => { cma.calls.push(['decide', input]); return null },
     resume: async (botId, pieceId) => { cma.calls.push(['resume', botId, pieceId]); return cma.resumeResult ? cma.resumeResult(botId, pieceId) : null },
   }
   // Every mutation under the popover, by kind; message-node removals apart.
@@ -307,4 +307,18 @@ pageTest('chat: interrupted work shows above the card with Resume; a refusal sho
   // An older server: no key, nothing drawn.
   await push(page, thread(1, 2))
   assert.equal(await page.isVisible('[data-role="interrupted"]'), false)
+})
+
+pageTest('chat: a Manager proposal the server offers it on shows "Always allow" between Decline and Approve, and sends it', async (page) => {
+  const pending = { id: 'run-7', kind: 'approval', prompt: 'Run the briefing?', detail: '', options: [], allow_other: false, multiple: false, questions_count: 1, actionable: true, always_allow: true, always_allow_label: 'Always allow for Research bot' }
+  await openChat(page, thread(1, 2, { pending }))
+  assert.deepEqual(await page.$$eval('.pending-actions button', (b) => b.map((n) => n.textContent)), ['Decline', 'Always allow for Research bot', 'Approve'])
+  assert.match(await page.getAttribute('[data-role="always-allow"]', 'title'), /revoke it in Manager settings/)
+  await page.click('[data-role="always-allow"]')
+  const calls = await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'decide'))
+  assert.deepEqual(calls, [['decide', { bot_id: 'bot-1', pending_id: 'run-7', decision: 'always_allow' }]])
+  // Not offered (or an older server): the two buttons as before.
+  await push(page, thread(1, 2, { pending: { ...pending, id: 'run-8', always_allow: undefined, always_allow_label: undefined } }))
+  await flush(page)
+  assert.deepEqual(await page.$$eval('.pending-actions button', (b) => b.map((n) => n.textContent)), ['Decline', 'Approve'])
 })

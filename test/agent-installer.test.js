@@ -176,6 +176,11 @@ test('sign-in: which terminal opens, per OS', () => {
   assert.equal(ai.terminalCommand({ platform: 'win32', script: '/s' }), null)
 })
 
+// Waits (up to 5s, under a loaded test run) for the watcher's poll.
+async function until (done) {
+  for (let i = 0; i < 500 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 10))
+}
+
 test('signIn opens one terminal window on the companion\'s own sign-in, once it is set up', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cma-home-'))
   const bin = path.join(home, 'bin')
@@ -220,7 +225,7 @@ test('signIn opens one terminal window on the companion\'s own sign-in, once it 
   // The window's script leaves its exit status; the page hears how it went.
   assert.deepEqual(outcomes, [])
   fs.writeFileSync(path.join(root, 'sign-in.result'), '0\n')
-  await new Promise((resolve) => setTimeout(resolve, 60))
+  await until(() => outcomes.length === 1)
   assert.deepEqual(outcomes, [{ runtime: 'claude_code', profile: '9th', ok: true }])
   assert.ok(!fs.existsSync(path.join(root, 'sign-in.result')))
 
@@ -228,7 +233,7 @@ test('signIn opens one terminal window on the companion\'s own sign-in, once it 
   await installer.signIn({ runtime: 'codex', onResult: (o) => outcomes.push(o) })
   assert.equal(spawned.length, 2)
   fs.writeFileSync(path.join(root, 'sign-in.result'), '1\n')
-  await new Promise((resolve) => setTimeout(resolve, 60))
+  await until(() => outcomes.length === 2)
   assert.deepEqual(outcomes[1], { runtime: 'codex', profile: null, ok: false })
 })
 

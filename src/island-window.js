@@ -184,6 +184,18 @@ function leadBot (state, active) {
   return islandBot(state) || (active[0] && botById(state, active[0].id)) || null
 }
 
+// The island's approval card is built from the widget state, which knows a
+// Manager proposal is waiting but not whether it may be always-allowed;
+// the Manager's conversation does (pending.always_allow). Merged in when
+// that conversation's pending is this same card.
+function withAlwaysAllow (view, conversation, managerId) {
+  const pending = view && view.pending
+  const other = conversation && conversation.pending
+  if (!pending || pending.kind !== 'approval' || !managerId || view.bot.id !== managerId) return view
+  if (!other || other.kind !== 'approval' || String(other.id) !== String(pending.id) || other.always_allow !== true) return view
+  return { ...view, pending: { ...pending, always_allow: true, always_allow_label: other.always_allow_label || 'Always allow' } }
+}
+
 function islandView (state, options = {}) {
   const active = activeBots(state, options)
   const bot = leadBot(state, active)
@@ -386,6 +398,8 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
   // what the user sent, and whether a reply is on its way. Which island it is
   // open on is that surface's `composing`.
   let managerConversation = null
+  // The Manager proposal last looked up for "Always allow" (sync).
+  let allowProbe = null
   // "New session" in the composer: nothing shown, and the next send starts a
   // new Manager thread (POST … { new_thread: true }) instead of the latest.
   let managerFresh = false
@@ -1411,9 +1425,17 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     if (awaiting && replyTimer) pollReply()
     recency = trackRecency(recency, state, { openBotId })
     const options = { signedIn: typeof feed?.isSignedIn === 'function' ? feed.isSignedIn() : null, openBotId, recency }
+    const managerId = state?.manager?.id || null
     const next = prefs.get().showIsland
-      ? withActiveRow(withRecording(withScreenIndicator(withArrival(islandView(state, options), arrivalFor(state), state), capturing), recording), activeBots(state, options))
+      ? withAlwaysAllow(withActiveRow(withRecording(withScreenIndicator(withArrival(islandView(state, options), arrivalFor(state), state), capturing), recording), activeBots(state, options)), managerConversation, managerId)
       : null
+    // A Manager proposal the island hasn't seen in the Manager's
+    // conversation yet: read it once, so "Always allow" can show.
+    const probe = next?.pending?.kind === 'approval' && next.bot.id === managerId ? String(next.pending.id) : null
+    if (probe && String(managerConversation?.pending?.id ?? '') !== probe && allowProbe !== probe) {
+      allowProbe = probe
+      loadManager().then(() => sync()).catch(() => {})
+    }
     const pendingChanged = JSON.stringify(next?.pending) !== JSON.stringify(view?.pending) || next?.bot.id !== view?.bot.id || next?.mode !== view?.mode
     view = next
     reconcile()
@@ -1726,6 +1748,7 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
 }
 
 module.exports = {
+  withAlwaysAllow,
   ISLAND_WIDTH,
   COMPACT_HEIGHT,
   MAX_HEIGHT,
