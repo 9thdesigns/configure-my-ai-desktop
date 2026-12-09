@@ -374,3 +374,12 @@ pageTest('chat: a Manager proposal the server offers it on shows "Always allow" 
   await flush(page)
   assert.deepEqual(await page.$$eval('.pending-actions button', (b) => b.map((n) => n.textContent)), ['Decline', 'Approve'])
 })
+
+pageTest('chat: a poll that brings "Always allow" for the card already up draws it again', async (page) => {
+  const pending = { id: 'run-9', kind: 'approval', prompt: 'Run the research?', detail: '', options: [], allow_other: false, multiple: false, questions_count: 1, actionable: true }
+  await openChat(page, thread(1, 2, { pending }))
+  assert.equal(await page.locator('[data-role="always-allow"]').count(), 0)
+  await push(page, thread(1, 2, { pending: { ...pending, always_allow: true, always_allow_label: 'Always allow' } }))
+  await flush(page)
+  assert.equal(await page.locator('[data-role="always-allow"]').count(), 1)
+})
