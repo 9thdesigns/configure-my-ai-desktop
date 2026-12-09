@@ -25,7 +25,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 const { validId, focusedBot, dockBots, botById } = require('./widget-state')
-const { pendingFromState, actionIn, noticeIn, voiceMemoUrlIn } = require('./widget-chat')
+const { pendingFromState, actionIn, noticeIn, interruptedIn, voiceMemoUrlIn } = require('./widget-chat')
 const { widgetWindowOptions, validRects, cursorOverRects } = require('./widget-window')
 const placement = require('./widget-placement')
 const edges = require('./island-placement')
@@ -1616,6 +1616,21 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     handle('cma-island:voice-memo', async (_s, messageId) => {
       const url = voiceMemoUrlIn(managerConversation, typeof messageId === 'string' ? messageId : null)
       return url ? fetchAudio(url).catch(() => null) : null
+    // Resume interrupted work in the Manager's thread (chat-interrupted.js).
+    // The page sends only the piece's id; the path is the one main
+    // validated in the Manager's conversation. Answers { ok } or
+    // { ok: false, error } with the server's sentence; the composer gets
+    // the fresh thread either way it comes back.
+    handle('cma-island:resume', async (_s, pieceId) => {
+      const piece = interruptedIn(managerConversation, typeof pieceId === 'string' ? pieceId : null)
+      if (!piece) return { ok: false, error: 'That isn’t waiting to be resumed any more.' }
+      const result = await feed?.resumePiece?.(composer.MANAGER_ID, piece.path)?.catch(() => null)
+      if (result?.conversation && !managerFresh) {
+        managerConversation = result.conversation
+        pushComposer()
+      }
+      if (!result) return { ok: false, error: 'Couldn’t resume that. Try again, or open in app.' }
+      return result.error ? { ok: false, error: result.error } : { ok: true }
     })
 
     // A row in the composer's Tasks list. The page sends only the id; the

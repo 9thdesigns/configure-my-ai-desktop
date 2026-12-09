@@ -54,6 +54,7 @@ const { baseName, mimeFor, isImage } = require('./chat-attachments')
 const directives = require('./chat-directives')
 const chatActions = require('./chat-actions')
 const voiceMemo = require('./voice-memo-view')
+const chatInterrupted = require('./chat-interrupted')
 
 const MESSAGE_LIMIT = 20
 // The server's ceiling for ?limit= (Desktop::WidgetConversation::MAX_LIMIT).
@@ -337,6 +338,9 @@ function conversationFrom (input, expectedBotId) {
   const conversationId = validId(input.session_id) || validId(input.thread_id)
   const runningWork = runningWorkFrom(input)
   const working = workingFrom(input)
+  // Handed-off work that stopped before it finished, with its Resume path
+  // (chat-interrupted.js); main keeps the path, a page gets the rest.
+  const interrupted = chatInterrupted.validInterrupted(input.interrupted, { isAppUrl })
   return {
     bot_id: botId,
     url: validAppUrl(input.url),
@@ -346,7 +350,16 @@ function conversationFrom (input, expectedBotId) {
     ...(runningWork.length ? { running_work: runningWork } : {}),
     ...(input.outcome === 'responded' ? { responded: true } : {}),
     ...(working ? { working } : {}),
+    ...(interrupted.length ? { interrupted } : {}),
+    ...(input.outcome === 'resumed' ? { resumed: true } : {}),
   }
+}
+
+// An interrupted piece of a conversation main holds, by its id; null if none.
+function interruptedIn (conversation, pieceId) {
+  const id = typeof pieceId === 'string' ? pieceId : null
+  if (!id || !conversation || !Array.isArray(conversation.interrupted)) return null
+  return conversation.interrupted.find((i) => i.id === id) || null
 }
 
 // What the widget renderer may ask main to send — rebuilt like everything
@@ -498,6 +511,7 @@ function popoverConversation (botId, conversation, state) {
     ...(conversation && conversation.running_work ? { running_work: conversation.running_work } : {}),
     ...(conversation && conversation.responded ? { responded: true } : {}),
     ...(conversation && conversation.working ? { working: conversation.working } : {}),
+    ...(conversation && conversation.interrupted ? { interrupted: chatInterrupted.rendererInterrupted(conversation.interrupted) } : {}),
   }
 }
 
@@ -524,6 +538,7 @@ module.exports = {
   rendererMessage,
   actionIn,
   voiceMemoUrlIn,
+  interruptedIn,
   validNotice,
   rendererNotice,
   noticeIn,

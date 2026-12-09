@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('cmaIsland', {
   // A reply's action card, by its id only (main looks up the url).
   openAction: (actionId) => ipcRenderer.send('cma-island:open-action', String(actionId)),
   voiceMemo: (messageId) => ipcRenderer.invoke('cma-island:voice-memo', String(messageId)),
+  resume: (pieceId) => ipcRenderer.invoke('cma-island:resume', String(pieceId)),
   // A reply's notice button ("Sign in again"), by the message's id only.
   noticeAction: (messageId) => ipcRenderer.send('cma-island:notice-action', String(messageId)),
   copy: (text) => ipcRenderer.send('cma-island:copy', String(text)),

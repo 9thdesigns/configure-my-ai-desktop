@@ -29,6 +29,11 @@
   const workspaceButton = $('[data-role="workspace"]', dock)
   const messagesEl = $('[data-role="messages"]', popover)
   const pendingEl = $('[data-role="pending"]', popover)
+  // Handed-off work that stopped before it finished, with Resume
+  // (chat-interrupted.js); absent from an older server.
+  const interruptedEl = $('[data-role="interrupted"]', popover)
+  let resumingId = null
+  let interruptedKey = null
   const composer = $('[data-role="composer"]', popover)
   const compose = $('[data-role="compose"]', popover)
   const sendButton = $('.composer-send', composer)
@@ -1505,7 +1510,37 @@
 
   const letter = (i) => String.fromCharCode(65 + i)
 
+  function renderInterrupted () {
+    if (!interruptedEl || !window.ChatInterrupted) return
+    const items = conversation && Array.isArray(conversation.interrupted) ? conversation.interrupted : []
+    const key = JSON.stringify([items, resumingId])
+    if (key === interruptedKey) return
+    interruptedKey = key
+    interruptedEl.textContent = ''
+    interruptedEl.hidden = items.length === 0
+    if (items.length) interruptedEl.append(window.ChatInterrupted.interruptedNodes(items, document, { onResume: resume, busyId: resumingId }))
+    reportLayout()
+  }
+
+  async function resume (pieceId) {
+    if (resumingId || typeof api.resume !== 'function') return
+    const botId = layout.botId
+    resumingId = pieceId
+    renderInterrupted()
+    const result = await api.resume(botId, pieceId).catch(() => null)
+    resumingId = null
+    if (botId !== layout.botId) return
+    if (result && result.bot_id === botId) {
+      conversation = result
+      pendingKey = undefined
+      renderMessages()
+    }
+    renderPending()
+    showError(!result ? 'Couldn’t resume that. Try again, or open in app.' : result.resume_error || null)
+  }
+
   function renderPending () {
+    renderInterrupted()
     const pending = conversation ? conversation.pending : null
     const key = pending ? `${pending.kind}:${pending.id}:${pending.actionable}` : null
     // Re-rendering on every poll would wipe a half-made choice.

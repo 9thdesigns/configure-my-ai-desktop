@@ -34,6 +34,7 @@ function stubBridge () {
     answer: async () => false,
     decide: async () => false,
     voiceMemo: async (id) => { cma.calls.push(['voiceMemo', id]); return null },
+    resume: async (id) => { cma.calls.push(['resume', id]); return cma.resumeResult || { ok: true } },
   }
 }
 
@@ -656,4 +657,23 @@ pageTest('a Manager reply as a voice memo in the island: the audio bubble in pla
   await page.locator('[data-role="memo-play"]').evaluate((b) => b.click())
   await page.clock.runFor(50)
   assert.deepEqual(await calls(page, 'voiceMemo'), [['voiceMemo', '8']])
+})
+
+pageTest('interrupted work in the Manager\'s thread: a row with Resume above the composer; a refusal says why', async (page) => {
+  const item = { id: '501', title: 'Draft the Q3 report', worker: null, summary: null, finished_at: null }
+  await open(page, { ...COMPOSER, interrupted: [item] })
+  await page.clock.runFor(800)
+  assert.equal(await page.isVisible('[data-role="interrupted"]'), true)
+  assert.equal(await page.textContent('[data-role="interrupted"] .chat-interrupted__line'), 'Interrupted before it finished · Draft the Q3 report')
+  const rowBox = await box(page, '[data-role="interrupted"]')
+  const formBox = await box(page, '[data-role="composer"]')
+  assert.ok(rowBox.y + rowBox.height <= formBox.y + 1, 'above the composer')
+  await page.evaluate(() => { window.__cma.resumeResult = { ok: false, error: 'Your computer\'s free time is used up for today.' } })
+  await page.locator('[data-role="resume"]').evaluate((b) => b.click())
+  await page.clock.runFor(50)
+  assert.deepEqual(await calls(page, 'resume'), [['resume', '501']])
+  assert.equal(await page.textContent('.chat-interrupted__error'), 'Your computer\'s free time is used up for today.')
+  // Main pushes the thread without it once resumed: the row goes.
+  await page.evaluate((c) => window.__cma.composer(c), COMPOSER)
+  assert.equal(await page.isVisible('[data-role="interrupted"]'), false)
 })

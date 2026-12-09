@@ -23,6 +23,7 @@
 const { widgetStateFrom, validId } = require('./widget-state')
 const { messagesPath, conversationFrom, composeFrom, answerFrom, decisionFrom, attachmentError, attachmentMessage, multipartBody } = require('./widget-chat')
 const { threadsPath, threadsResult } = require('./widget-threads')
+const { RESUME_PATH } = require('./chat-interrupted')
 const { APP_URL, isAppUrl } = require('./url-policy')
 
 const WIDGET_JSON_PATH = '/desktop/widget.json'
@@ -260,6 +261,31 @@ function createWidgetFeed ({ store, request, stream = null, onStream = () => {},
     sendMessage: (input, options) => conversationWrite(composeFrom(input, options)),
     answer: (input, options) => conversationWrite(answerFrom(input, store.get(), options)),
     decide: (input, options) => conversationWrite(decisionFrom(input, store.get(), options)),
+
+    // Resume a piece of handed-off work that was interrupted (a
+    // conversation's `interrupted`, chat-interrupted.js). `path` is the one
+    // main validated from resume_url, and must be this bot's own. Answers
+    // { conversation } on 200, { error, conversation } on a refusal with
+    // the server's sentence, or null when the server couldn't be reached.
+    async resumePiece (botId, path, { conversationId = null } = {}) {
+      const id = validId(botId)
+      const m = typeof path === 'string' ? RESUME_PATH.exec(path) : null
+      if (!id || !m || m[1] !== id) return null
+      const pinned = validId(conversationId)
+      const res = await write('POST', path, pinned ? { conversation_id: pinned } : {})
+      refresh().catch(() => {})
+      const body = res.json && typeof res.json === 'object' ? res.json : null
+      if (res.status >= 200 && res.status < 300) {
+        const conversation = conversationFrom(body, id)
+        return conversation ? { conversation } : null
+      }
+      if (res.status === 422 || res.status === 404) {
+        const error = (body && typeof body.error === 'string' ? body.error : '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300)
+        const conversation = body && body.conversation ? conversationFrom(body.conversation, id) : null
+        return { error: error || 'That couldn’t be resumed.', ...(conversation ? { conversation } : {}) }
+      }
+      return null
+    },
 
     // Sign a coding CLI in again on another computer (a Manager reply's
     // notice, docs/desktop-widget.md): POST /devices/:id/runtime-login
