@@ -22,6 +22,14 @@ directories:
   buildResources: build
   output: dist
 
+# configuremyai:// links open the app (the web's one-click "Set up this
+# computer", src/agent-setup.js): CFBundleURLTypes on macOS, the .desktop
+# file's x-scheme-handler on Linux; Windows registers at first run
+# (setAsDefaultProtocolClient in src/main.js).
+protocols:
+  - name: Configure My AI
+    schemes: [configuremyai]
+
 files:
   - src/**/*
   - package.json

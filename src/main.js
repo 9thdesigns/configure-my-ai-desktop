@@ -41,6 +41,7 @@ const { installNativeFeel } = require('./native-feel')
 const { initLocalTools } = require('./local-tools-main')
 const { createAppIconController, createElectronRenderer, createElectronApplier } = require('./app-icon')
 const { createAgentInstaller } = require('./agent-installer')
+const { createAgentSetup, setupLinkIn, PROTOCOL: SETUP_PROTOCOL, DEVICES_PATH } = require('./agent-setup')
 const { createElectronScreenShare, openScreenSettings } = require('./screen-share-main')
 const { createAreaSelect } = require('./area-select')
 const { createHaptics } = require('./haptics')
@@ -77,6 +78,9 @@ let localAccess = null
 let appIcon = null
 let appIconApplier = null
 let agentInstaller = null
+let agentSetup = null
+// A setup link that arrived before the app was ready to act on it.
+let pendingSetupLink = null
 let recorder = null
 let cable = null
 
@@ -280,6 +284,8 @@ function createMainWindow () {
     if (!mainWindow || mainWindow.isDestroyed()) return
     mainWindow.webContents.send('cfa:fullscreen', on)
   }
+  // Back in the app after clicking "Set up this computer" on the web.
+  mainWindow.on('focus', () => { agentSetup?.checkHandoff().catch(() => {}) })
   mainWindow.on('enter-full-screen', () => sendFullscreen(true))
   mainWindow.on('leave-full-screen', () => sendFullscreen(false))
   windowState.track(mainWindow)
@@ -462,25 +468,11 @@ function registerIpc () {
       return { ok: false, error: String(error.message || error).slice(0, 400), status: await agentInstaller.status().catch(() => null) }
     }
   }
-  const SETUP_TARGET = [
-    'Installs cma-agent in ~/.configure-my-ai',
-    'No admin password needed',
-    'Gets Node.js from nodejs.org if missing',
-    'Checks each download before using it',
-    'Pairs this computer with your account',
-    'Starts cma-agent now and at login',
-  ].join('\n')
   ipcMain.handle('cfa:agent-status', async (event) => {
     if (!fromAppFrame(event) || !agentInstaller) return null
     return agentInstaller.status()
   })
-  ipcMain.handle('cfa:agent-install', (event, input) => agentCall(event, {
-    tool: 'install_agent',
-    title: 'Set up this computer for Configure My AI?',
-    detail: 'Your bots can then run on this computer, using the coding CLI you sign into.',
-    target: SETUP_TARGET,
-    allowLabel: 'Install',
-  }, (progress) => agentInstaller.install({ code: input && input.code, progress })))
+  ipcMain.handle('cfa:agent-install', (event, input) => agentCall(event, SETUP_CARD, (progress) => agentInstaller.install({ code: input && input.code, progress })))
   ipcMain.handle('cfa:agent-pair', (event, input) => agentCall(event, {
     tool: 'install_agent',
     title: 'Pair this computer again?',
@@ -530,6 +522,25 @@ function registerIpc () {
     return true
   })
 }
+
+// The one approval card "Set up this computer" shows, whichever way it was
+// asked for: the page's button (cfa:agent-install), a setup link, or a
+// handoff from the web (src/agent-setup.js).
+const SETUP_TARGET = [
+  'Installs cma-agent in ~/.configure-my-ai',
+  'No admin password needed',
+  'Gets Node.js from nodejs.org if missing',
+  'Checks each download before using it',
+  'Pairs this computer with your account',
+  'Starts cma-agent now and at login',
+].join('\n')
+const SETUP_CARD = Object.freeze({
+  tool: 'install_agent',
+  title: 'Set up this computer for Configure My AI?',
+  detail: 'Your bots can then run on this computer, using the coding CLI you sign into.',
+  target: SETUP_TARGET,
+  allowLabel: 'Install',
+})
 
 // The renderer is a website; it should hold website permissions. Notifications,
 // fullscreen and the clipboard are part of the product (web push, video, copy).
@@ -616,6 +627,34 @@ function grantMicrophone (callback) {
 app.setName('Configure My AI')
 tagUserAgent()
 
+// configuremyai:// links (the web's one-click "Set up this computer",
+// src/agent-setup.js). The OS hands a link to a running app on macOS
+// (open-url) and to a NEW process everywhere else, so there is one instance:
+// a second launch passes its arguments to the first and goes away, which
+// also means opening the app twice brings the window forward instead of
+// starting a second copy. Registered for packaged builds only; a dev run
+// takes the link as an argument (npm start -- configuremyai://…).
+const takeSetupLink = (link) => {
+  if (!link) return
+  if (agentSetup) agentSetup.handleLink(link)
+  else pendingSetupLink = link
+}
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', (_event, argv) => {
+    if (app.isReady()) openApp()
+    takeSetupLink(setupLinkIn(argv))
+  })
+}
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  takeSetupLink(setupLinkIn([url]))
+})
+if (app.isPackaged) {
+  try { app.setAsDefaultProtocolClient(SETUP_PROTOCOL) } catch {}
+}
+
 // Linux: run as a native Wayland client when the session is Wayland (Omarchy /
 // Hyprland always is) and fall back to X11 otherwise. Recent Electron already
 // defaults to this; saying so keeps it true on any build, and native Wayland is
@@ -645,6 +684,34 @@ app.whenReady().then(() => {
     log: (msg) => console.log(`[agent-installer] ${msg}`),
   })
   agentInstaller.ensureRunning().catch(() => {})
+  // Setup asked for from the web: a configuremyai://setup-computer link, or
+  // a handoff the server holds for this account (src/agent-setup.js). Both
+  // show the same approval card first. Progress goes to the page when it is
+  // ours; the end is the Devices page, or a dialog saying what went wrong.
+  agentSetup = createAgentSetup({
+    request: electronRequest,
+    installer: agentInstaller,
+    card: SETUP_CARD,
+    confirm: async (card) => {
+      if (!localAccess) return false
+      const allowed = await localAccess.confirm(card)
+      return allowed
+    },
+    onProgress: (text) => {
+      const contents = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+      if (contents && isAppUrl(contents.getURL())) contents.send('cfa:agent-progress', String(text))
+    },
+    onDone: () => {
+      localAccess?.recordResult({ tool: SETUP_CARD.tool, target: SETUP_CARD.target, ok: true })
+      openApp()
+      mainWindow.loadURL(`${APP_URL}${DEVICES_PATH}`)
+    },
+    onError: (message) => {
+      localAccess?.recordResult({ tool: SETUP_CARD.tool, target: SETUP_CARD.target, ok: false })
+      dialog.showMessageBox({ type: 'warning', message: 'This computer wasn’t set up', detail: message, buttons: ['OK'] }).catch(() => {})
+    },
+    log: (msg) => console.log(`[agent-setup] ${msg}`),
+  })
   installMenu({
     localAccess,
     prefs,
@@ -654,6 +721,13 @@ app.whenReady().then(() => {
     onCheckForUpdates: () => updater.checkForUpdates({ getWindow: () => mainWindow }),
   })
   createMainWindow()
+  // A link this launch was started with (Windows / Linux: an argument;
+  // macOS: open-url, which may have fired before now), else whatever the
+  // web is holding for this account.
+  const launchLink = pendingSetupLink || setupLinkIn(process.argv)
+  pendingSetupLink = null
+  if (launchLink) agentSetup.handleLink(launchLink)
+  else agentSetup.checkHandoff().catch(() => {})
   // Background update checks; the "Update Ready" modal appears once a newer
   // signed build has downloaded. See src/updater.js.
   updater.initAutoUpdates({ getWindow: () => mainWindow })
