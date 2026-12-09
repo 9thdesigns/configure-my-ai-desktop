@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <!-- Local, sandboxed, offline: avatar images only, no inline script. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: data:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: data:; media-src blob:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Configure My AI island</title>
   <link rel="stylesheet" href="widget-tokens.css">
   <link rel="stylesheet" href="composer.css">
@@ -90,6 +90,7 @@
   <script src="chat-markdown.js"></script>
   <script src="chat-attachments.js"></script>
   <script src="chat-actions.js"></script>
+  <script src="voice-memo-view.js"></script>
   <script src="chat-interrupted.js"></script>
   <script src="island-view.js"></script>
 </body>

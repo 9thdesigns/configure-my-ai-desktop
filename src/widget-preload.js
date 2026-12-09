@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('cmaWidget', {
   sendMessage: (botId, body) => ipcRenderer.invoke('cma-widget:send', { bot_id: botId, body }),
   answer: (payload) => ipcRenderer.invoke('cma-widget:answer', payload),
   decide: (payload) => ipcRenderer.invoke('cma-widget:decide', payload),
+  voiceMemo: (botId, messageId) => ipcRenderer.invoke('cma-widget:voice-memo', { bot_id: String(botId), message_id: String(messageId) }),
   resume: (botId, pieceId) => ipcRenderer.invoke('cma-widget:resume', { bot_id: String(botId), piece_id: String(pieceId) }),
   shareScreen: (botId, reason) => ipcRenderer.invoke('cma-widget:share-screen', { bot_id: botId, reason }),
   discardScreen: (botId) => ipcRenderer.send('cma-widget:discard-screen', botId),

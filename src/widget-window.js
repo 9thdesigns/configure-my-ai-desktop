@@ -42,7 +42,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { validId, dockBots, stateLabel, focusedBot } = require('./widget-state')
-const { popoverConversation, actionIn, interruptedIn } = require('./widget-chat')
+const { popoverConversation, actionIn, interruptedIn, voiceMemoUrlIn } = require('./widget-chat')
 const { isPaused, reorder, seatContextMenuTemplate, pickerBots, dockFull, MAX_PINNED } = require('./widget-seats')
 const { UNSUPPORTED_RETRY_MS, rendererThreads, threadUrl } = require('./widget-threads')
 const { workspaceMenuItems, currentWorkspace } = require('./workspaces')
@@ -411,7 +411,7 @@ const DRAG_TICK_MS = 16
 const TRIM_DELAY_MS = 700
 const CLOSE_MS = 320
 
-function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, openLink = () => {}, copyText = () => {}, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, cableLive = () => false, onSent = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
+function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, openLink = () => {}, copyText = () => {}, fetchAudio = async () => null, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, cableLive = () => false, onSent = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
   const { BrowserWindow, screen, session } = electron
   // Files staged for a chat's next message (drop, paste), by bot: the bytes
   // stay here (staged-files.js); dropped with the chat, like a screenshot.
@@ -1380,6 +1380,15 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
       if (fromWidget(event)) prefs.set({ shareScreen: on === true })
     })
     ipcMain.handle('cma-widget:decide', reply((input) => feed.decide(input, pinOptions(validId(input?.bot_id)))))
+    // A voice memo's audio (voice-memo-view.js): the page sends the bot and
+    // the message id; main fetches the url it validated in the conversation
+    // the chat shows (voice-memo-audio.js) and answers { bytes, type }.
+    ipcMain.handle('cma-widget:voice-memo', async (event, input) => {
+      const id = validId(input && input.bot_id)
+      if (!fromWidget(event) || !id || !shownConversation || shownConversation.botId !== id) return null
+      const url = voiceMemoUrlIn(shownConversation.conversation, typeof input.message_id === 'string' ? input.message_id : null)
+      return url ? fetchAudio(url).catch(() => null) : null
+    })
     // Resume interrupted work (chat-interrupted.js): the page sends the bot
     // and the piece's id, main POSTs the path it validated for that piece
     // in the conversation the chat shows. Answers the fresh popover, with

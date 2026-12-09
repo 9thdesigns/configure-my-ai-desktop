@@ -120,6 +120,34 @@ button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
 /* A drag of files over the composer. */
 .is-drop-target { outline: 2px dashed var(--md-link); outline-offset: -2px; border-radius: 14px; }
 
+/* A Manager reply as a voice memo (voice-memo-view.js): play / pause, a
+   seek bar, the time left and the speed, with the transcript folded. */
+.voice-memo { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+.voice-memo__player { display: flex; align-items: center; gap: 8px; }
+.voice-memo__play {
+  flex: none; width: 32px; height: 32px; border-radius: 999px; border: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: currentColor; cursor: default; padding: 0;
+}
+/* The icon in the bubble's own background: the quick chat's surface, or
+   the island's pill black. */
+.voice-memo__play svg { color: var(--surface, var(--pill, #fff)); }
+.voice-memo__play:disabled { opacity: 0.5; }
+.voice-memo.is-loading .voice-memo__play { animation: voice-memo-pulse 1s ease-in-out infinite; }
+@keyframes voice-memo-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .voice-memo.is-loading .voice-memo__play { animation: none; } }
+.voice-memo__seek { flex: 1 1 auto; min-width: 60px; accent-color: currentColor; height: 4px; }
+.voice-memo__time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; opacity: 0.75; min-width: 3.2em; text-align: right; }
+.voice-memo__speed {
+  flex: none; font: inherit; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  border: 1px solid currentColor; border-radius: 999px; padding: 1px 7px; background: transparent; color: inherit; opacity: 0.8; cursor: default;
+}
+.voice-memo__error { font-size: 12px; color: #d9534f; }
+.voice-memo__error[hidden] { display: none; }
+.voice-memo__transcript summary { font-size: 12px; opacity: 0.75; cursor: default; list-style-position: inside; }
+.voice-memo__text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; margin-top: 4px; user-select: text; -webkit-user-select: text; }
+.voice-memo-status { font-size: 12px; line-height: 1.35; opacity: 0.75; margin-top: 4px; }
+.voice-memo-status.is-failed { opacity: 0.85; }
 /* "Interrupted before it finished" with Resume (chat-interrupted.js), in
    quick chat above the pending card and in the island above the composer. */
 .chat-interrupted { display: flex; flex-direction: column; gap: 6px; }

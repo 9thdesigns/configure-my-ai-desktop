@@ -859,6 +859,18 @@
   const directives = window.ChatDirectives
   // A reply's action cards (chat-actions.js): Open sends main the card's id.
   const cardsApi = window.ChatActions
+  // Voice memos (voice-memo-view.js): one bubble per message, kept, so a
+  // memo that is playing survives the composer being drawn again.
+  const memoApi = window.VoiceMemoView
+  const memoNodes = new Map()
+  function memoBubble (messageId, memo) {
+    let node = memoNodes.get(messageId)
+    if (!node) {
+      node = memoApi.memoNode(memo, document, { load: () => (typeof api.voiceMemo === 'function' ? api.voiceMemo(messageId) : Promise.resolve(null)) })
+      memoNodes.set(messageId, node)
+    }
+    return node
+  }
   const openAction = (id) => api.openAction && api.openAction(id)
   // A reply's notice ("Your Claude login … expired" + Sign in again): the
   // button sends main the message's id.
@@ -868,13 +880,24 @@
   const bodies = new WeakMap()
   const painted = new WeakMap()
   const bodyOf = (node) => (bodies.has(node) ? bodies.get(node) : node.textContent)
-  function paintLine (node, text, attachments = null, markdown = false, streaming = false, actions = null, notice = null) {
+  function paintLine (node, text, attachments = null, markdown = false, streaming = false, actions = null, notice = null, memo = null) {
     const raw = String(text || '')
+    // A ready voice memo is the audio bubble in place of the words.
+    if (memo && memo.memo && memo.memo.state === 'ready' && memoApi) {
+      const memoSig = `memo\u0000${memo.id}`
+      bodies.set(node, raw)
+      if (painted.get(node) === memoSig) return false
+      painted.set(node, memoSig)
+      node.classList.add('has-voice-memo')
+      node.replaceChildren(memoBubble(memo.id, memo.memo))
+      return true
+    }
+    const status = memo && memo.memo && memoApi ? memoApi.memoStatusNode(memo.memo, document) : null
     const body = markdown && directives ? directives.strip(raw, { streaming }) : raw
     const list = Array.isArray(attachments) && attachments.length ? attachments : null
     const acts = markdown && Array.isArray(actions) && actions.length ? actions : null
     const note = markdown && notice && typeof notice.text === 'string' ? notice : null
-    const sig = `${markdown ? 1 : 0}\u0000${body}\u0000${list ? JSON.stringify(list.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${acts ? JSON.stringify(acts) : ''}\u0000${note ? JSON.stringify(note) : ''}`
+    const sig = `${markdown ? 1 : 0}\u0000${body}\u0000${list ? JSON.stringify(list.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${acts ? JSON.stringify(acts) : ''}\u0000${note ? JSON.stringify(note) : ''}\u0000${status ? status.textContent : ''}`
     bodies.set(node, raw)
     if (painted.get(node) === sig) return false
     painted.set(node, sig)
@@ -884,18 +907,18 @@
     const actionCards = acts && cardsApi ? cardsApi.actionNodes(acts, document, { onOpen: openAction }) : null
     node.classList.toggle('has-actions', Boolean(actionCards))
     const noticeRow = note && cardsApi ? cardsApi.noticeNode(note, document, { onAction: noticeAction }) : null
-    if (!rich && !cards && !actionCards && !noticeRow) {
+    if (!rich && !cards && !actionCards && !noticeRow && !status) {
       const first = node.firstChild
       if (first && first.nodeType === 3 && !first.nextSibling) { if (first.data !== body) first.data = body } else node.textContent = body
       return true
     }
     const parts = rich ? [md.render(body, document, mdOptions)] : body ? [document.createTextNode(body)] : []
-    node.replaceChildren(...parts, ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []), ...(noticeRow ? [noticeRow] : []))
+    node.replaceChildren(...parts, ...(status ? [status] : []), ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []), ...(noticeRow ? [noticeRow] : []))
     return true
   }
-  function messageLine (className, text, attachments, markdown, actions = null, notice = null) {
+  function messageLine (className, text, attachments, markdown, actions = null, notice = null, memo = null) {
     const node = el('div', className)
-    paintLine(node, text, attachments, markdown, false, actions, notice)
+    paintLine(node, text, attachments, markdown, false, actions, notice, memo)
     return node
   }
 
@@ -1053,6 +1076,7 @@
   // (replyActions: the latest the composer view had for it).
   let replyActions = null
   let replyNotice = null
+  let replyMemo = null
   let revealing = false
   function reveal (node, text) {
     cancelAnimationFrame(revealFrame)
@@ -1105,7 +1129,7 @@
     const history = Array.isArray(cv.history) ? cv.history : []
     for (const m of history) {
       const mine = m.role === 'user'
-      nodes.push(messageLine(mine ? 'compose-line is-mine' : 'compose-line is-theirs', m.body, m.attachments, !mine, mine ? null : m.actions, mine ? null : m.notice))
+      nodes.push(messageLine(mine ? 'compose-line is-mine' : 'compose-line is-theirs', m.body, m.attachments, !mine, mine ? null : m.actions, mine ? null : m.notice, !mine && m.voice_memo ? { id: m.id, memo: m.voice_memo } : null))
     }
     if (!cv.sent) {
       replyEl = null
@@ -1117,6 +1141,7 @@
       if (cv.reply) {
         replyActions = Array.isArray(cv.reply.actions) && cv.reply.actions.length ? cv.reply.actions : null
         replyNotice = cv.reply.notice || null
+        replyMemo = cv.reply.voice_memo ? { id: cv.reply.id, memo: cv.reply.voice_memo } : null
         if (cv.reply.id !== replyId || !replyEl) {
           replyId = cv.reply.id
           replyEl = messageLine('compose-line is-reply', '', null, true)
@@ -1126,12 +1151,12 @@
           if (replyStreamed) { cancelAnimationFrame(revealFrame); paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, true) } else reveal(replyEl, cv.reply.body)
         } else if (!replyStreamed && !revealing) {
           // Revealed already; its cards may come with a later view.
-          if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, false, replyActions, replyNotice)) reportHeight()
+          if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, false, replyActions, replyNotice, replyMemo)) reportHeight()
         } else if (replyStreamed) {
           // The same reply, grown (or settled): set in place, never revealed
           // a second time, so nothing flickers or re-types. (The same text
           // settling repaints too: a tag held back while streaming is let go.)
-          if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, cv.reply.streaming === true, replyActions, cv.reply.streaming === true ? null : replyNotice)) reportHeight()
+          if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, cv.reply.streaming === true, replyActions, cv.reply.streaming === true ? null : replyNotice, cv.reply.streaming === true ? null : replyMemo)) reportHeight()
         }
         replyEl.toggleAttribute('data-streaming', cv.reply.streaming === true)
         nodes.push(replyEl)

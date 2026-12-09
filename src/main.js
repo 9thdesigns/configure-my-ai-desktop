@@ -42,6 +42,7 @@ const { installNativeFeel } = require('./native-feel')
 const { initLocalTools } = require('./local-tools-main')
 const { createAppIconController, createElectronRenderer, createElectronApplier } = require('./app-icon')
 const { createAgentInstaller } = require('./agent-installer')
+const { createAudioFetcher } = require('./voice-memo-audio')
 const { createAgentSetup, setupLinkIn, PROTOCOL: SETUP_PROTOCOL, DEVICES_PATH } = require('./agent-setup')
 const { createElectronScreenShare, openScreenSettings } = require('./screen-share-main')
 const { createAreaSelect } = require('./area-select')
@@ -977,7 +978,11 @@ function startWidgetFeedAndTray () {
   // The floating dock (src/widget-window.js): its own window, its own
   // lifecycle — shown while the pref is on and someone is signed in,
   // whatever the main window is doing.
+  // A Manager voice memo's audio for the dock and the island (their windows
+  // have no web session): fetched here, on the signed-in default session.
+  const fetchAudio = createAudioFetcher({ net, session, isAppUrl })
   widget = createWidgetController({
+    fetchAudio,
     store: widgetStore,
     openLink: (url) => openChatLink(url),
     copyText: (text) => clipboard.writeText(text),
@@ -1017,6 +1022,7 @@ function startWidgetFeedAndTray () {
     record: (entry) => localAccess?.recordResult(entry),
   })
   island = createIslandController({
+    fetchAudio,
     runtimeSignIn,
     store: widgetStore,
     prefs,
