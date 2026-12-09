@@ -95,12 +95,17 @@ if (info && info.chromeless && onAppOrigin()) {
     // install({ code }) and pair({ code }) take a pairing code from the
     // server, ask on this computer's approval card, and answer { ok, status }
     // or { ok: false, error }; uninstall() likewise. onProgress(fn) hears
-    // each step as a sentence. null when the page is not on our origin.
+    // each step as a sentence. signIn({ runtime }) opens a terminal window
+    // on that coding CLI's own sign-in ('claude_code', 'codex', 'cursor',
+    // 'grok') and answers { ok } as soon as the window is open — feature-
+    // detect it, older shells have none. null when the page is not on our
+    // origin.
     agent: {
       status: () => ipcRenderer.invoke('cfa:agent-status'),
       install: (opts) => ipcRenderer.invoke('cfa:agent-install', { code: String((opts && opts.code) || '') }),
       pair: (opts) => ipcRenderer.invoke('cfa:agent-pair', { code: String((opts && opts.code) || '') }),
       uninstall: () => ipcRenderer.invoke('cfa:agent-uninstall'),
+      signIn: (opts) => ipcRenderer.invoke('cfa:agent-sign-in', { runtime: String((opts && opts.runtime) || '') }),
       onProgress: (fn) => { agentProgressHandler = typeof fn === 'function' ? fn : null },
     },
   })
