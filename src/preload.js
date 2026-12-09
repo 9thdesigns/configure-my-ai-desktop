@@ -34,6 +34,11 @@ let widgetCommandHandler = null
 let agentProgressHandler = null
 let runtimeLoginHandler = null
 
+const runtimeLogin = (opts) => ipcRenderer.invoke('cfa:agent-runtime-login', {
+  runtime: String((opts && opts.runtime) || ''),
+  profile: String((opts && opts.profile) || ''),
+})
+
 if (info && info.chromeless && onAppOrigin()) {
   contextBridge.exposeInMainWorld('cmaiDesktop', {
     version: info.version,
@@ -108,10 +113,9 @@ if (info && info.chromeless && onAppOrigin()) {
       install: (opts) => ipcRenderer.invoke('cfa:agent-install', { code: String((opts && opts.code) || '') }),
       pair: (opts) => ipcRenderer.invoke('cfa:agent-pair', { code: String((opts && opts.code) || '') }),
       uninstall: () => ipcRenderer.invoke('cfa:agent-uninstall'),
-      runtimeLogin: (opts) => ipcRenderer.invoke('cfa:agent-runtime-login', {
-        runtime: String((opts && opts.runtime) || ''),
-        profile: String((opts && opts.profile) || ''),
-      }),
+      runtimeLogin,
+      // The same call under the name the Devices page was first given.
+      signIn: runtimeLogin,
       onRuntimeLogin: (fn) => { runtimeLoginHandler = typeof fn === 'function' ? fn : null },
       onProgress: (fn) => { agentProgressHandler = typeof fn === 'function' ? fn : null },
     },
