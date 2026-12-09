@@ -25,7 +25,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 const { validId, focusedBot, dockBots, botById } = require('./widget-state')
-const { pendingFromState, actionIn, noticeIn } = require('./widget-chat')
+const { pendingFromState, actionIn, noticeIn, voiceMemoUrlIn } = require('./widget-chat')
 const { widgetWindowOptions, validRects, cursorOverRects } = require('./widget-window')
 const placement = require('./widget-placement')
 const edges = require('./island-placement')
@@ -356,7 +356,7 @@ const sameBounds = (a, b) => Boolean(a && b) && a.x === b.x && a.y === b.y && a.
 //   copyText(t)   — Copy on a code block or table
 //   showInFolder(p), openScreenSettings()
 //   localTools()  — "Allow Bots to Ask to Use This Computer" is on
-function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, runtimeSignIn = async () => null, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
+function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, fetchAudio = async () => null, runtimeSignIn = async () => null, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
   const { BrowserWindow, screen, session, globalShortcut } = electron
 
   // --- Shared across every display's island ---------------------------------------
@@ -1586,6 +1586,14 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       const notice = noticeIn(managerConversation, messageId)
       if (!notice || !notice.action) return
       Promise.resolve(runtimeSignIn(notice)).then((outcome) => { if (outcome && outcome.opened) s.collapse() }).catch(() => {})
+    })
+
+    // A voice memo's audio in the Manager's thread (voice-memo-view.js):
+    // the page sends the message id; main fetches the url it validated
+    // (voice-memo-audio.js) and answers { bytes, type }, or null.
+    handle('cma-island:voice-memo', async (_s, messageId) => {
+      const url = voiceMemoUrlIn(managerConversation, typeof messageId === 'string' ? messageId : null)
+      return url ? fetchAudio(url).catch(() => null) : null
     })
 
     // A row in the composer's Tasks list. The page sends only the id; the

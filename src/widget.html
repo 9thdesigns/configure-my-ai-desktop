@@ -5,7 +5,7 @@
   <!-- Local, sandboxed, and offline by construction: no network but avatar
        images, no inline script, no frames. Main does every fetch. The one
        font is bundled (assets/fonts, Inter, OFL). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: data:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: data:; media-src blob:; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Configure My AI widget</title>
   <link rel="stylesheet" href="widget-tokens.css">
   <link rel="stylesheet" href="composer.css">
@@ -126,6 +126,7 @@
   <script src="chat-markdown.js"></script>
   <script src="chat-attachments.js"></script>
   <script src="chat-actions.js"></script>
+  <script src="voice-memo-view.js"></script>
   <script src="widget-view.js"></script>
 </body>
 </html>

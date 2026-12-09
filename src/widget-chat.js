@@ -49,6 +49,7 @@ const { isAppAssetUrl, isAppUrl } = require('./url-policy')
 const { baseName, mimeFor, isImage } = require('./chat-attachments')
 const directives = require('./chat-directives')
 const chatActions = require('./chat-actions')
+const voiceMemo = require('./voice-memo-view')
 
 const MESSAGE_LIMIT = 20
 // The server's ceiling for ?limit= (Desktop::WidgetConversation::MAX_LIMIT).
@@ -163,10 +164,14 @@ function validMessage (input) {
   // A reply answered on the web because the person's coding-CLI login had
   // expired: one quiet line and "Sign in again" (validNotice).
   const notice = role === 'assistant' ? validNotice(input.notice) : null
-  if (!id || (!body && !attachments.length && !actions.length)) return null
-  let message = { id, role, body, created_at: validTime(input.created_at) }
+  // A Manager reply the person asked to hear (voice-memo-view.js): the
+  // audio url stays with main, a page gets the state and the words.
+  const memo = role === 'assistant' ? voiceMemo.validVoiceMemo(input.voice_memo, { isAppUrl }) : null
+  if (!id || (!body && !attachments.length && !actions.length && !(memo && memo.transcript))) return null
+  let message = { id, role, body: body || (memo ? memo.transcript.slice(0, MAX_BODY) : ''), created_at: validTime(input.created_at) }
   if (actions.length) message.actions = actions
   if (notice) message.notice = notice
+  if (memo) message.voice_memo = memo
   if (!attachments.length) return message
   message = screenshot ? { ...message, screenshot: true, attachments } : { ...message, attachments }
   return message
@@ -203,11 +208,21 @@ const rendererNotice = (m) => (m && m.notice ? { id: m.id, kind: m.notice.kind, 
 // page sends back an id; main opens the url it validated), its notice
 // without the device details.
 function rendererMessage (m) {
-  if (!m || (!Array.isArray(m.actions) && !m.notice)) return m
+  if (!m || (!Array.isArray(m.actions) && !m.notice && !m.voice_memo)) return m
   const out = { ...m }
   if (Array.isArray(m.actions)) out.actions = chatActions.rendererActions(m.actions)
   if (m.notice) out.notice = rendererNotice(m)
+  if (m.voice_memo) out.voice_memo = voiceMemo.rendererVoiceMemo(m.voice_memo)
   return out
+}
+
+// A ready voice memo's audio url, on a message of a conversation main
+// holds, by message id; null if there is none to fetch.
+function voiceMemoUrlIn (conversation, messageId) {
+  const id = typeof messageId === 'string' ? messageId : null
+  if (!id || !conversation || !Array.isArray(conversation.messages)) return null
+  const m = conversation.messages.find((x) => x && x.id === id)
+  return m && m.voice_memo && m.voice_memo.state === 'ready' ? m.voice_memo.audio_url : null
 }
 
 // The notice on a message of a conversation main holds, by message id.
@@ -489,6 +504,7 @@ module.exports = {
   conversationFrom,
   rendererMessage,
   actionIn,
+  voiceMemoUrlIn,
   validNotice,
   rendererNotice,
   noticeIn,

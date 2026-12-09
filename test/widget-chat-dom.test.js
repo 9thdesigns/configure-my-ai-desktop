@@ -31,6 +31,7 @@ function stubBridge () {
     sendMessage: async (botId, body) => (cma.sendResult ? cma.sendResult(botId, body) : null),
     answer: async () => null,
     decide: async () => null,
+    voiceMemo: async (botId, messageId) => { cma.calls.push(['voiceMemo', botId, messageId]); return cma.memoAudio ? { bytes: new Uint8Array(cma.memoAudio), type: 'audio/wav' } : null },
   }
   // Every mutation under the popover, by kind; message-node removals apart.
   cma.counts = { removed: 0, removedMessages: 0, removedDelivery: 0, added: 0, characterData: 0, attributes: 0 }
@@ -284,4 +285,55 @@ pageTest('chat: a reply\'s action cards under its words; Open sends the bot and 
   await row.locator('.action-open').click()
   assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'openAction')), [['openAction', 'bot-1', '31']])
   assert.equal(await page.locator('[data-role="messages"] .message .action-card').count(), 1, 'only the reply that has cards')
+})
+
+// A second of silence as a WAV, 8 kHz mono 8-bit: real audio Chromium plays.
+function wavBytes (seconds = 2) {
+  const rate = 8000
+  const n = rate * seconds
+  const b = Buffer.alloc(44 + n, 128)
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVE', 8); b.write('fmt ', 12)
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24)
+  b.writeUInt32LE(rate, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40)
+  return [...b]
+}
+
+pageTest('chat: a ready voice memo is an audio bubble: play loads the audio once, time left, speed, transcript folded', async (page) => {
+  const memo = { state: 'ready', transcript: 'The launch plan is ready. Ada needs a review.', reason: '' }
+  await openChat(page, thread(1, 1, { messages: [{ id: 'v1', role: 'assistant', body: 'The launch plan is ready. Ada needs a review.', created_at: new Date().toISOString(), voice_memo: memo }] }))
+  assert.equal(await page.isVisible('.voice-memo [data-role="memo-play"]'), true)
+  assert.equal(await page.$eval('.voice-memo__transcript', (d) => d.open), false, 'transcript folded')
+  assert.equal(await page.textContent('.voice-memo__text'), memo.transcript)
+  await page.evaluate((bytes) => { window.__cma.memoAudio = bytes }, wavBytes(2))
+  await page.click('[data-role="memo-play"]')
+  await page.waitForFunction(() => /^-0:0[12]$/.test(document.querySelector('[data-role="memo-time"]').textContent))
+  assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'voiceMemo')), [['voiceMemo', 'bot-1', 'v1']])
+  for (const label of ['1.25×', '1.5×', '2×', '1×']) {
+    await page.click('[data-role="memo-speed"]')
+    assert.equal(await page.textContent('[data-role="memo-speed"]'), label)
+  }
+  // A poll with the same thread keeps the very same bubble (no rebuild mid-play).
+  await page.$eval('.voice-memo', (n) => { n.__keep = true })
+  await push(page, thread(1, 1, { messages: [{ id: 'v1', role: 'assistant', body: 'The launch plan is ready. Ada needs a review.', created_at: new Date().toISOString(), voice_memo: memo }] }))
+  await flush(page)
+  assert.equal(await page.$eval('.voice-memo', (n) => n.__keep === true), true)
+  await page.click('[data-role="memo-play"]')
+  await page.click('[data-role="memo-play"]')
+  assert.equal((await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'voiceMemo'))).length, 1, 'fetched once')
+})
+
+pageTest('chat: a voice memo being made, or one that failed, keeps the words with one line saying so', async (page) => {
+  const msg = (state, reason = '') => ({ id: 'v2', role: 'assistant', body: 'Here is the summary.', created_at: new Date().toISOString(), voice_memo: { state, transcript: '', reason } })
+  await openChat(page, thread(1, 1, { messages: [msg('pending')] }))
+  assert.equal(await page.textContent('[data-message-id="v2"] [data-role="memo-status"]'), 'Making a voice memo…')
+  assert.match(await page.textContent('[data-message-id="v2"]'), /^Here is the summary\./)
+  await push(page, thread(1, 1, { messages: [msg('failed', 'Speech is off for this workspace.')] }))
+  await flush(page)
+  assert.equal(await page.textContent('[data-message-id="v2"] [data-role="memo-status"]'), 'No voice memo: Speech is off for this workspace.')
+  // Main couldn't fetch it: the bubble says so instead of spinning.
+  await push(page, thread(1, 1, { messages: [{ ...msg('ready'), voice_memo: { state: 'ready', transcript: 'x', reason: '' } }] }))
+  await flush(page)
+  await page.click('[data-role="memo-play"]')
+  await page.waitForSelector('.voice-memo__error:not([hidden])')
+  assert.match(await page.textContent('.voice-memo__error'), /Couldn’t load this voice memo/)
 })

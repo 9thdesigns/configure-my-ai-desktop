@@ -215,7 +215,9 @@
     const files = (m) => (Array.isArray(m.attachments) && m.attachments.length ? { attachments: m.attachments } : {})
     // So do a reply's action cards (chat-actions.js).
     const cards = (m) => (m.role === 'assistant' && Array.isArray(m.actions) && m.actions.length ? { actions: m.actions } : {})
-    for (const m of messages) push({ key: m.id, kind: 'message', role: m.role, body: m.body, ...(m.screenshot ? { screenshot: true } : {}), ...files(m), ...cards(m) }, time(m.created_at))
+    // And a reply's voice memo (voice-memo-view.js).
+    const memo = (m) => (m.role === 'assistant' && m.voice_memo ? { voice_memo: m.voice_memo } : {})
+    for (const m of messages) push({ key: m.id, kind: 'message', role: m.role, body: m.body, ...(m.screenshot ? { screenshot: true } : {}), ...files(m), ...cards(m), ...memo(m) }, time(m.created_at))
     for (const o of outbox) push({ key: o.key, kind: 'message', role: 'user', body: o.body, local: o.failed ? 'failed' : 'sending', ...(o.screenshot ? { screenshot: true } : {}), ...files(o) }, null)
 
     // The status line: under the last outbox message, else under the latest

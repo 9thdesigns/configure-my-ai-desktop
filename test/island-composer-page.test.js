@@ -33,6 +33,7 @@ function stubBridge () {
     send: async (text) => { cma.calls.push(['send', text]); return cma.hold ? new Promise((resolve) => { cma.release = resolve }) : cma.sendResult },
     answer: async () => false,
     decide: async () => false,
+    voiceMemo: async (id) => { cma.calls.push(['voiceMemo', id]); return null },
   }
 }
 
@@ -634,4 +635,25 @@ pageTest('notice: one quiet line under the reply, "Sign in again" sends the mess
   await push({ id: 's1', body: 'Answering here instead.', streaming: false, notice })
   await page.clock.runFor(50)
   assert.equal(await page.locator('.compose-line.is-reply .notice-action').textContent(), 'Sign in again')
+})
+
+pageTest('a Manager reply as a voice memo in the island: the audio bubble in place of the words; pending says so', async (page) => {
+  const history = [
+    { id: '7', role: 'user', body: 'Read me the plan' },
+    { id: '8', role: 'assistant', body: 'The launch plan is ready.', voice_memo: { state: 'ready', transcript: 'The launch plan is ready.', reason: '' } },
+    { id: '9', role: 'assistant', body: 'And the budget.', voice_memo: { state: 'pending', transcript: '', reason: '' } },
+  ]
+  await open(page, { ...COMPOSER, history })
+  await page.clock.runFor(800)
+  const lines = page.locator('[data-role="lines"] .compose-line')
+  assert.equal(await lines.nth(1).locator('.voice-memo [data-role="memo-play"]').count(), 1)
+  assert.equal(await lines.nth(1).locator('.voice-memo__transcript').evaluate((d) => d.open), false)
+  assert.equal(await lines.nth(2).locator('[data-role="memo-status"]').textContent(), 'Making a voice memo…')
+  // Drawn again (a push): the same bubble node stays.
+  await lines.nth(1).locator('.voice-memo').evaluate((n) => { n.__keep = true })
+  await page.evaluate((c) => window.__cma.composer(c), { ...COMPOSER, history })
+  assert.equal(await page.locator('[data-role="lines"] .compose-line').nth(1).locator('.voice-memo').evaluate((n) => n.__keep === true), true)
+  await page.locator('[data-role="memo-play"]').evaluate((b) => b.click())
+  await page.clock.runFor(50)
+  assert.deepEqual(await calls(page, 'voiceMemo'), [['voiceMemo', '8']])
 })

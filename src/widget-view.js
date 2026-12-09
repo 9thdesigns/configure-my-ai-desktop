@@ -68,6 +68,19 @@
   // A reply's action cards (chat-actions.js): Open sends main the bot and the
   // card's id (main opens the url it validated).
   const cardsApi = window.ChatActions
+  // Voice memos (voice-memo-view.js): one bubble per message, kept, so a
+  // memo that is playing is never rebuilt by a poll.
+  const memoApi = window.VoiceMemoView
+  const memoNodes = new Map()
+  function memoBubble (messageId, memo) {
+    let node = memoNodes.get(messageId)
+    if (!node) {
+      const botId = layout.botId
+      node = memoApi.memoNode(memo, document, { load: () => (typeof api.voiceMemo === 'function' ? api.voiceMemo(botId, messageId) : Promise.resolve(null)) })
+      memoNodes.set(messageId, node)
+    }
+    return node
+  }
   const openAction = (id) => api.openAction && layout.botId && api.openAction(layout.botId, id)
   const mdOptions = { onCopy: (text) => api.copy && api.copy(text), onLink: (href) => api.openLink && api.openLink(href) }
   const openAttachment = (url) => api.openAttachment && api.openAttachment(url)
@@ -1310,10 +1323,20 @@
     // server (chat-directives.js; main takes them out first too).
     const body = item.role !== 'user' && directives ? directives.strip(item.body) : item.body
     const actions = item.role === 'assistant' && Array.isArray(item.actions) && item.actions.length ? item.actions : null
-    const shape = item.role !== 'system' && !item.screenshot && !files && !actions ? format.bubbleShape(body) : null
-    const rich = Boolean(item.role !== 'user' && md && md.hasMarkdown(body))
-    setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot', shape && `is-${shape}`, rich && 'is-md', files && 'has-attachments', actions && 'has-actions'].filter(Boolean).join(' '))
-    paintBody(row, body, files, rich, actions)
+    const memo = item.role === 'assistant' && memoApi && item.voice_memo ? item.voice_memo : null
+    const ready = memo && memo.state === 'ready'
+    const shape = item.role !== 'system' && !item.screenshot && !files && !actions && !memo ? format.bubbleShape(body) : null
+    const rich = Boolean(item.role !== 'user' && !ready && md && md.hasMarkdown(body))
+    setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot', shape && `is-${shape}`, rich && 'is-md', files && 'has-attachments', actions && 'has-actions', ready && 'has-voice-memo'].filter(Boolean).join(' '))
+    // Ready: the audio bubble in place of the words (the transcript is in
+    // it, folded). Pending or failed: the words, then one line saying so.
+    if (ready) {
+      const sig = `memo\u0000${item.key}`
+      if (bodySig.get(row) === sig) return
+      bodySig.set(row, sig)
+      return row.replaceChildren(memoBubble(item.key, memo))
+    }
+    paintBody(row, body, files, rich, actions, memo)
   }
 
   // A bubble's words and attachments. A reply with markdown is drawn by
@@ -1322,15 +1345,16 @@
   // Attachments are thumbnails (click to open) and file cards, names only.
   // Redrawn only when what it shows changes.
   const bodySig = new WeakMap()
-  function paintBody (row, body, files, rich, actions = null) {
-    const sig = `${rich ? 1 : 0}\u0000${body}\u0000${files ? JSON.stringify(files.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${actions ? JSON.stringify(actions) : ''}`
+  function paintBody (row, body, files, rich, actions = null, memo = null) {
+    const sig = `${rich ? 1 : 0}\u0000${body}\u0000${files ? JSON.stringify(files.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${actions ? JSON.stringify(actions) : ''}\u0000${memo ? `${memo.state}:${memo.reason}` : ''}`
     if (bodySig.get(row) === sig) return
     bodySig.set(row, sig)
-    if (!rich && !files && !actions) return setRowText(row, body)
+    if (!rich && !files && !actions && !memo) return setRowText(row, body)
     const cards = files && att ? att.attachmentNodes(files, document, { onOpen: openAttachment }) : null
     const actionCards = actions && cardsApi ? cardsApi.actionNodes(actions, document, { onOpen: openAction }) : null
+    const status = memo && memoApi ? memoApi.memoStatusNode(memo, document) : null
     const words = rich ? [md.render(body, document, mdOptions)] : body ? [document.createTextNode(body)] : []
-    row.replaceChildren(...words, ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []))
+    row.replaceChildren(...words, ...(status ? [status] : []), ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []))
   }
 
   // The working row over the typing bubble (Grok Bot's): the bot's face,

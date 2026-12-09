@@ -16,6 +16,7 @@
 
 const directives = require('./chat-directives')
 const { rendererActions } = require('./chat-actions')
+const { rendererVoiceMemo } = require('./voice-memo-view')
 const { rendererNotice } = require('./widget-chat')
 
 const MANAGER_ID = 'manager'
@@ -66,6 +67,8 @@ const withAttachments = (line, m) => withActions(Array.isArray(m && m.attachment
 const withActions = (line, m) => {
   let out = Array.isArray(m && m.actions) && m.actions.length ? { ...line, actions: rendererActions(m.actions) } : line
   if (m && m.notice) out = { ...out, notice: rendererNotice(m) }
+  // A voice memo (voice-memo-view.js): its state and words, never the url.
+  if (m && m.voice_memo) out = { ...out, id: out.id || m.id, voice_memo: rendererVoiceMemo(m.voice_memo) }
   return out
 }
 const messagesOf = (conversation) => (Array.isArray(conversation?.messages) ? conversation.messages : [])
