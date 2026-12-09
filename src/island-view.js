@@ -778,6 +778,46 @@
     tasksList: $('[data-role="tasks"]'),
     sessionOpen: $('[data-role="session-open"]'),
     sessionReset: $('[data-role="session-reset"]'),
+    interrupted: $('[data-role="interrupted"]'),
+  }
+  // Interrupted work's Resume (chat-interrupted.js): which one is going, and
+  // what the server said when it refused.
+  let resumingId = null
+  let resumeError = null
+  let interruptedKey = null
+
+  function renderInterrupted (cv) {
+    const box = composeEls.interrupted
+    if (!box || !window.ChatInterrupted) return
+    const items = Array.isArray(cv && cv.interrupted) ? cv.interrupted : []
+    if (resumeError && !items.length) resumeError = null
+    const key = JSON.stringify([items, resumingId, resumeError])
+    if (key === interruptedKey) return
+    interruptedKey = key
+    box.textContent = ''
+    box.hidden = items.length === 0
+    if (!items.length) return
+    box.append(window.ChatInterrupted.interruptedNodes(items, document, { onResume: resume, busyId: resumingId }))
+    if (resumeError) {
+      const line = document.createElement('div')
+      line.className = 'compose-error chat-interrupted__error'
+      line.setAttribute('role', 'alert')
+      line.textContent = resumeError
+      box.append(line)
+    }
+  }
+
+  async function resume (pieceId) {
+    if (resumingId || typeof api.resume !== 'function') return
+    resumingId = pieceId
+    resumeError = null
+    renderInterrupted(composerState)
+    const result = await api.resume(pieceId).catch(() => null)
+    resumingId = null
+    resumeError = result && result.ok ? null : (result && result.error) || 'Couldn’t resume that. Try again, or open in app.'
+    interruptedKey = null
+    renderInterrupted(composerState)
+    reportHeight()
   }
   const COMPOSE_ERRORS = {
     send: 'Couldn’t send that. Try again, or open in app.',
@@ -1045,6 +1085,7 @@
     composerState = state
     if (state.pending && pendingText !== null) mainHasPending = true
     const cv = withPending(state)
+    renderInterrupted(cv)
     if (cv.manager) {
       avatars.paint(composeEls.avatar, cv.manager)
       composeEls.name.textContent = cv.manager.name || 'Manager'
