@@ -150,6 +150,98 @@ test('a detached agent is stopped as a process group, so an updated build under 
   assert.deepEqual(kills.find(([pid]) => Math.abs(pid) === 4242), [-4242, 'SIGTERM'])
 })
 
+// ── Sign in ────────────────────────────────────────────────────────────────
+
+test('sign-in: only the CLIs the companion can sign in; the script runs the launcher with that id and nothing else', () => {
+  assert.equal(ai.normalizeRuntime('claude_code'), 'claude_code')
+  for (const bad of ['', 'ollama', 'claude_code; rm -rf ~', '$(id)', '--profile x', null, 42]) assert.equal(ai.normalizeRuntime(bad), null)
+  const script = ai.signInScript({ launcher: "/home/o'brien/.configure-my-ai/bin/cma-agent", runtime: 'codex' })
+  assert.match(script, /^'\/home\/o'\\''brien\/\.configure-my-ai\/bin\/cma-agent' runtimes:login --runtime 'codex' --no-start$/m)
+  // A named login ("the login for claude-9th-local has expired").
+  assert.equal(ai.normalizeProfile('9th'), '9th')
+  assert.equal(ai.normalizeProfile(''), '')
+  assert.equal(ai.normalizeProfile(undefined), '')
+  for (const bad of ['Work', 'a b', '-x', 'x; id', '../x', 'a'.repeat(41)]) assert.equal(ai.normalizeProfile(bad), null)
+  assert.match(ai.signInScript({ launcher: '/l', runtime: 'claude_code', profile: '9th', result: '/r' }), /^'\/l' runtimes:login --runtime 'claude_code' --profile '9th' --no-start\nstatus=\$\?\necho "\$status" > '\/r'$/m)
+})
+
+test('sign-in: which terminal opens, per OS', () => {
+  assert.deepEqual(ai.terminalCommand({ platform: 'darwin', script: '/s.command' }), ['open', ['-a', 'Terminal', '/s.command']])
+  const has = (names) => (name) => names.includes(name)
+  assert.deepEqual(ai.terminalCommand({ platform: 'linux', script: '/s', has: has(['gnome-terminal', 'xterm']) }), ['gnome-terminal', ['--', '/s']])
+  // $TERMINAL wins when it is one we know how to start, and is ignored when not.
+  assert.deepEqual(ai.terminalCommand({ platform: 'linux', script: '/s', preferred: '/usr/bin/kitty', has: has(['alacritty', 'kitty']) }), ['kitty', ['/s']])
+  assert.deepEqual(ai.terminalCommand({ platform: 'linux', script: '/s', preferred: 'bash -c x', has: has(['alacritty']) }), ['alacritty', ['-e', '/s']])
+  assert.equal(ai.terminalCommand({ platform: 'linux', script: '/s', has: has([]) }), null)
+  assert.equal(ai.terminalCommand({ platform: 'win32', script: '/s' }), null)
+})
+
+test('signIn opens one terminal window on the companion\'s own sign-in, once it is set up', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cma-home-'))
+  const bin = path.join(home, 'bin')
+  fs.mkdirSync(bin)
+  fs.writeFileSync(path.join(bin, 'foot'), '')
+  const spawned = []
+  let clock = 100000
+  const installer = ai.createAgentInstaller({
+    appUrl: 'https://app.example.test', home, platform: 'linux', envPath: bin, now: () => clock, signInPollMs: 10,
+    // Only this test's own folder exists: whatever terminal the machine
+    // running the tests has is not found.
+    fs: { ...fs.promises, access: async (file) => { if (!file.startsWith(home)) throw new Error('ENOENT'); return fs.promises.access(file) } },
+    spawn: (file, args, opts) => {
+      spawned.push([file, args, opts.detached])
+      const child = new EventEmitter()
+      child.unref = () => {}
+      setImmediate(() => child.emit('spawn'))
+      return child
+    },
+  })
+  await assert.rejects(installer.signIn({ runtime: 'claude_code' }), /isn’t set up on this computer yet/)
+
+  const root = path.join(home, '.configure-my-ai')
+  fs.mkdirSync(path.join(root, 'bin'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'bin', 'cma-agent'), '')
+  fs.writeFileSync(path.join(root, 'desktop-install.json'), '{"version":1}')
+  await assert.rejects(installer.signIn({ runtime: 'claude_code && curl x' }), /isn’t a coding CLI/)
+  assert.equal(spawned.length, 0)
+
+  await assert.rejects(installer.signIn({ runtime: 'claude_code', profile: 'x; id' }), /isn’t a login on this computer/)
+  assert.equal(spawned.length, 0)
+
+  const outcomes = []
+  assert.deepEqual(await installer.signIn({ runtime: 'claude_code', profile: '9th', onResult: (o) => outcomes.push(o) }), { opened: true, runtime: 'claude_code', profile: '9th' })
+  const script = path.join(root, 'bin', 'sign-in.command')
+  assert.deepEqual(spawned, [[path.join(bin, 'foot'), [script], true]])
+  assert.match(fs.readFileSync(script, 'utf8'), /runtimes:login --runtime 'claude_code' --profile '9th' --no-start/)
+  assert.ok(fs.statSync(script).mode & 0o100, 'the script can be run')
+
+  // A double click does not open a second window; a later click does.
+  await assert.rejects(installer.signIn({ runtime: 'claude_code' }), /already opening/)
+  // The window's script leaves its exit status; the page hears how it went.
+  assert.deepEqual(outcomes, [])
+  fs.writeFileSync(path.join(root, 'sign-in.result'), '0\n')
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(outcomes, [{ runtime: 'claude_code', profile: '9th', ok: true }])
+  assert.ok(!fs.existsSync(path.join(root, 'sign-in.result')))
+
+  clock += 5000
+  await installer.signIn({ runtime: 'codex', onResult: (o) => outcomes.push(o) })
+  assert.equal(spawned.length, 2)
+  fs.writeFileSync(path.join(root, 'sign-in.result'), '1\n')
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(outcomes[1], { runtime: 'codex', profile: null, ok: false })
+})
+
+test('signIn says what to run when this computer has no terminal app it knows', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cma-home-'))
+  const root = path.join(home, '.configure-my-ai')
+  fs.mkdirSync(path.join(root, 'bin'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'bin', 'cma-agent'), '')
+  fs.writeFileSync(path.join(root, 'desktop-install.json'), '{"version":1}')
+  const installer = ai.createAgentInstaller({ appUrl: 'https://x', home, platform: 'linux', envPath: '', fs: { ...fs.promises, access: async (file) => { if (!file.startsWith(home)) throw new Error('ENOENT') } } })
+  await assert.rejects(installer.signIn({ runtime: 'grok' }), /Open one yourself and run: .*cma-agent runtimes:login --runtime grok/)
+})
+
 test('the companion is one pinned commit, never whatever the branch holds', () => {
   assert.match(ai.AGENT_PIN.commit, /^[a-f0-9]{40}$/)
   assert.match(ai.AGENT_PIN.treeSha256, /^[a-f0-9]{64}$/)

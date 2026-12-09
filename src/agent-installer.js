@@ -39,8 +39,15 @@
 // the sign-in profiles, which belong to the coding CLIs, not to us.
 //
 // The commands are written out here, never taken from the page: the page
-// supplies a pairing code (checked against its format) and nothing else.
+// supplies a pairing code (checked against its format) and, for signIn, the
+// id of a coding CLI (checked against the list below), and nothing else.
 // main.js asks for the user's approval first, on the local-tools card.
+//
+// signIn is the one step that needs the user's own hands: the coding CLI's
+// sign-in is the vendor's interactive screen, so the app opens a terminal
+// window already running it. The Devices page used to print the command
+// instead (`cma-agent runtimes:login --runtime …`), and a companion set up
+// from the app is not on the user's PATH, so typing it found nothing.
 
 const fsp = require('node:fs/promises')
 const os = require('node:os')
@@ -78,6 +85,19 @@ const SYSTEMD_UNIT = 'cma-agent.service'
 // XXXX-XXXX from the server; the dash is optional, the companion accepts both.
 const PAIRING_CODE = /^[A-Z0-9]{4}-?[A-Z0-9]{4}$/
 
+// The coding CLIs whose sign-in the companion can drive (the runtimes in its
+// src/runtimes with a loginArgs; Gemini, Ollama and the rest have none). An
+// id not on this list never reaches a command line.
+const SIGN_IN_RUNTIMES = Object.freeze(['claude_code', 'codex', 'cursor', 'grok'])
+// A second window within this long is a double click, or a page in a loop.
+const SIGN_IN_GAP_MS = 3000
+// A login's name on this computer, as the companion slugs it (its
+// src/config.js slugify): "9th", "work", "default".
+const PROFILE_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
+// How often, and for how long, the window's outcome is looked for.
+const SIGN_IN_POLL_MS = 2000
+const SIGN_IN_WAIT_MS = 15 * 60 * 1000
+
 const STEP_TIMEOUT_MS = 10 * 60 * 1000
 // tar, launchctl and systemctl, whatever PATH the app was opened with.
 const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
@@ -99,6 +119,18 @@ function normalizeCode (code) {
   return PAIRING_CODE.test(value) ? value : null
 }
 
+function normalizeRuntime (id) {
+  const value = String(id || '').trim()
+  return SIGN_IN_RUNTIMES.includes(value) ? value : null
+}
+
+// '' (no login named: the one unnamed work runs on) or a slug; null if not one.
+function normalizeProfile (slug) {
+  if (slug == null || slug === '') return ''
+  const value = String(slug).trim()
+  return PROFILE_SLUG.test(value) ? value : null
+}
+
 function nodeMajor (versionText) {
   const m = String(versionText || '').trim().match(/^v?(\d+)\.\d+\.\d+/)
   return m ? Number(m[1]) : null
@@ -112,6 +144,8 @@ function paths (home) {
     npmPrefix: path.join(root, 'npm'),
     binDir: path.join(root, 'bin'),
     launcher: path.join(root, 'bin', 'cma-agent'),
+    signInScript: path.join(root, 'bin', 'sign-in.command'),
+    signInResult: path.join(root, 'sign-in.result'),
     logs: path.join(root, 'logs'),
     log: path.join(root, 'logs', 'agent.log'),
     state: path.join(root, 'desktop-install.json'),
@@ -222,6 +256,62 @@ function launcherScript ({ nodeBin, pathValue, npmPrefix, agentMain, agentHome }
   ].join('\n')
 }
 
+// What the sign-in window runs. --no-start: the companion is already running
+// as the login item, and a second one in this window would fight it. The
+// last lines are for someone who has never used a terminal: what happened,
+// and that the window can go.
+function signInScript ({ launcher, runtime, profile = '', result }) {
+  return [
+    '#!/bin/sh',
+    '# Written by the Configure My AI desktop app ("Sign in" on the Devices page).',
+    `${shQuote(launcher)} runtimes:login --runtime ${shQuote(runtime)}${profile ? ` --profile ${shQuote(profile)}` : ''} --no-start`,
+    'status=$?',
+    // The app reads this to tell the page how it went.
+    ...(result ? [`echo "$status" > ${shQuote(result)}`] : []),
+    'echo',
+    'if [ "$status" -eq 0 ]; then',
+    '  echo "Signed in. cma-agent is already running in the background: there is nothing else to run."',
+    'else',
+    '  echo "Sign-in did not finish. Close this window and choose Sign in again in Configure My AI."',
+    'fi',
+    'printf "Press Return to close this window. "',
+    'read _',
+    '',
+  ].join('\n')
+}
+
+// Linux terminal apps, in the order tried, and how each takes a command.
+// $TERMINAL (what Omarchy and most tiling setups export) goes first.
+const LINUX_TERMINALS = Object.freeze([
+  ['x-terminal-emulator', ['-e']],
+  ['ghostty', ['-e']],
+  ['alacritty', ['-e']],
+  ['kitty', []],
+  ['foot', []],
+  ['wezterm', ['start', '--']],
+  ['ptyxis', ['--']],
+  ['kgx', ['-e']],
+  ['gnome-terminal', ['--']],
+  ['konsole', ['-e']],
+  ['xfce4-terminal', ['-x']],
+  ['xterm', ['-e']],
+])
+
+// [file, args] that opens a terminal window running `script`, or null when
+// this computer has no terminal app we know. `has(name)` says whether a
+// program is on the PATH. macOS: Terminal opens a .command file by itself.
+function terminalCommand ({ platform, script, preferred = '', has = () => false }) {
+  if (platform === 'darwin') return ['open', ['-a', 'Terminal', script]]
+  if (platform !== 'linux') return null
+  const known = new Map(LINUX_TERMINALS)
+  const wanted = path.basename(String(preferred || ''))
+  const order = [...(known.has(wanted) ? [wanted] : []), ...known.keys()]
+  for (const name of order) {
+    if (has(name)) return [name, [...known.get(name), script]]
+  }
+  return null
+}
+
 function launchdPlist ({ launcher, log }) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -279,12 +369,17 @@ function createAgentInstaller ({
   fs = fsp,
   envPath = process.env.PATH || '',
   shell = process.env.SHELL || '/bin/zsh',
+  terminal = process.env.TERMINAL || '',
+  now = Date.now,
+  signInPollMs = SIGN_IN_POLL_MS,
+  signInWaitMs = SIGN_IN_WAIT_MS,
   log = () => {},
   agentPin = AGENT_PIN,
   agentUrl = AGENT_TARBALL,
 } = {}) {
   const p = paths(home)
   let busy = null
+  let lastSignIn = 0
 
   // Run one fixed command. Resolves { code, out }; never throws for a
   // non-zero exit (the caller decides), rejects only when it cannot start.
@@ -645,6 +740,79 @@ function createAgentInstaller ({
     }).then(status)
   }
 
+  // One watcher at a time: a newer window replaces the older one's.
+  let signInWatch = null
+  function watchSignIn (who, onResult) {
+    if (signInWatch) clearInterval(signInWatch)
+    const started = now()
+    const timer = setInterval(async () => {
+      const text = await fs.readFile(p.signInResult, 'utf8').catch(() => null)
+      const done = text !== null && /^\d+\s*$/.test(text)
+      if (!done && now() - started < signInWaitMs) return
+      clearInterval(timer)
+      if (signInWatch === timer) signInWatch = null
+      if (!done) return
+      await fs.rm(p.signInResult, { force: true }).catch(() => {})
+      try { onResult({ ...who, ok: Number(text) === 0 }) } catch {}
+    }, signInPollMs)
+    timer.unref?.()
+    signInWatch = timer
+  }
+
+  // Open a terminal window on the coding CLI's own sign-in, for the login
+  // named (`profile`, a slug) or the one unnamed work runs on. The window is
+  // the user's from there: this resolves once it has opened. How it ended
+  // arrives later through onResult({ runtime, profile, ok }), read from the
+  // exit status the window's script leaves behind; a window closed without
+  // finishing reports nothing.
+  async function signIn ({ runtime, profile, onResult } = {}) {
+    if (!isSupported(platform)) throw new Error(unsupportedMessage(platform))
+    const id = normalizeRuntime(runtime)
+    if (!id) throw new Error('That isn’t a coding CLI this app can sign in. Reload the Devices page and try again.')
+    const slug = normalizeProfile(profile)
+    if (slug === null) throw new Error('That isn’t a login on this computer. Reload the Devices page and try again.')
+    if (busy) throw new Error('Setup is still running on this computer. Try again when it finishes.')
+    if (!(await readJson(p.state)) || !(await exists(p.launcher))) throw new Error('cma-agent isn’t set up on this computer yet.')
+    if (now() - lastSignIn < SIGN_IN_GAP_MS) throw new Error('The sign-in window is already opening.')
+    lastSignIn = now()
+
+    const manual = `${p.launcher} runtimes:login --runtime ${id}${slug ? ` --profile ${slug}` : ''}`
+    await fs.rm(p.signInResult, { force: true })
+    await fs.writeFile(p.signInScript, signInScript({ launcher: p.launcher, runtime: id, profile: slug, result: p.signInResult }), { mode: 0o755 })
+    await fs.chmod(p.signInScript, 0o755)
+    // Where each terminal app is, looked up first: on Linux the app runs
+    // with whatever PATH the desktop session gave it.
+    const found = new Map()
+    if (platform === 'linux') {
+      const dirs = [...new Set([...String(envPath).split(':'), '/usr/local/bin', ...SYSTEM_PATH.split(':')].filter((d) => d && path.isAbsolute(d)))]
+      for (const [name] of LINUX_TERMINALS) {
+        for (const dir of dirs) {
+          if (!found.has(name) && (await exists(path.join(dir, name)))) found.set(name, path.join(dir, name))
+        }
+      }
+    }
+    const resolved = terminalCommand({ platform, script: p.signInScript, preferred: terminal, has: (name) => found.has(name) })
+    if (!resolved) {
+      throw new Error(`Couldn’t find a terminal app to open. Open one yourself and run: ${manual}`)
+    }
+    const file = found.get(resolved[0]) || resolved[0]
+    await new Promise((resolve, reject) => {
+      let child
+      try {
+        child = spawn(file, resolved[1], { detached: true, stdio: 'ignore', env: { ...process.env, PATH: [envPath, SYSTEM_PATH].filter(Boolean).join(':') } })
+      } catch (error) {
+        reject(error)
+        return
+      }
+      child.once('error', reject)
+      child.once('spawn', resolve)
+      child.unref()
+    }).catch(() => { throw new Error(`Couldn’t open a terminal window. Open one yourself and run: ${manual}`) })
+    log(`sign-in window opened for ${id} (${path.basename(file)})`)
+    if (typeof onResult === 'function') watchSignIn({ runtime: id, profile: slug || null }, onResult)
+    return { opened: true, runtime: id, profile: slug || null }
+  }
+
   // App launch: a companion with no login item (no systemd) is started here.
   async function ensureRunning () {
     const state = await readJson(p.state)
@@ -654,7 +822,7 @@ function createAgentInstaller ({
     return true
   }
 
-  return { status, install, pair, uninstall, ensureRunning, paths: p }
+  return { status, install, pair, uninstall, signIn, ensureRunning, paths: p }
 }
 
 module.exports = {
@@ -662,6 +830,11 @@ module.exports = {
   isSupported,
   unsupportedMessage,
   normalizeCode,
+  normalizeRuntime,
+  normalizeProfile,
+  signInScript,
+  terminalCommand,
+  SIGN_IN_RUNTIMES,
   nodeMajor,
   nodeCandidates,
   nodeDistName,

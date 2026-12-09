@@ -32,6 +32,12 @@ function onAppOrigin () {
 
 let widgetCommandHandler = null
 let agentProgressHandler = null
+let runtimeLoginHandler = null
+
+const runtimeLogin = (opts) => ipcRenderer.invoke('cfa:agent-runtime-login', {
+  runtime: String((opts && opts.runtime) || ''),
+  profile: String((opts && opts.profile) || ''),
+})
 
 if (info && info.chromeless && onAppOrigin()) {
   contextBridge.exposeInMainWorld('cmaiDesktop', {
@@ -95,18 +101,35 @@ if (info && info.chromeless && onAppOrigin()) {
     // install({ code }) and pair({ code }) take a pairing code from the
     // server, ask on this computer's approval card, and answer { ok, status }
     // or { ok: false, error }; uninstall() likewise. onProgress(fn) hears
-    // each step as a sentence. null when the page is not on our origin.
+    // each step as a sentence. runtimeLogin({ runtime, profile }) opens a
+    // terminal window on that coding CLI's own sign-in ('claude_code',
+    // 'codex', 'cursor', 'grok'; profile is the login's slug, or omitted for
+    // the one unnamed work runs on) and answers { ok, runtime, profile } as
+    // soon as the window is open; onRuntimeLogin(fn) then hears
+    // { runtime, profile, ok } when the sign-in ends. Feature-detect both:
+    // older shells have neither. null when the page is not on our origin.
     agent: {
       status: () => ipcRenderer.invoke('cfa:agent-status'),
       install: (opts) => ipcRenderer.invoke('cfa:agent-install', { code: String((opts && opts.code) || '') }),
       pair: (opts) => ipcRenderer.invoke('cfa:agent-pair', { code: String((opts && opts.code) || '') }),
       uninstall: () => ipcRenderer.invoke('cfa:agent-uninstall'),
+      runtimeLogin,
+      // The same call under the name the Devices page was first given.
+      signIn: runtimeLogin,
+      onRuntimeLogin: (fn) => { runtimeLoginHandler = typeof fn === 'function' ? fn : null },
       onProgress: (fn) => { agentProgressHandler = typeof fn === 'function' ? fn : null },
     },
   })
 
   ipcRenderer.on('cfa:agent-progress', (_event, text) => {
     if (agentProgressHandler) { try { agentProgressHandler(String(text)) } catch {} }
+  })
+
+  ipcRenderer.on('cfa:agent-login-result', (_event, outcome) => {
+    if (!runtimeLoginHandler || !outcome) return
+    try {
+      runtimeLoginHandler({ runtime: String(outcome.runtime), profile: outcome.profile ? String(outcome.profile) : null, ok: outcome.ok === true })
+    } catch {}
   })
 
   ipcRenderer.on('cfa:widget-command', (_event, command) => {
