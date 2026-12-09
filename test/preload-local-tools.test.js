@@ -45,16 +45,15 @@ test('cmaiDesktop.localTools reads and sets the switch over its own channels', a
   ])
 })
 
-test('cmaiDesktop.agent.signIn sends the CLI id, as a string, over its own channel', async () => {
+test('cmaiDesktop.agent.runtimeLogin sends the CLI id and the login, as strings, over its own channel', async () => {
   const { exposed, invoked } = runPreload()
   const api = exposed.cmaiDesktop.agent
-  await api.signIn({ runtime: 'claude_code' })
-  await api.signIn()
-  await api.signIn({ runtime: { toString: () => 'x' } })
+  await api.runtimeLogin({ runtime: 'claude_code', profile: '9th' })
+  await api.runtimeLogin()
+  assert.equal(typeof api.onRuntimeLogin, 'function')
   // Through JSON: the payloads are objects from the preload's own context.
   assert.deepEqual(JSON.parse(JSON.stringify(invoked)), [
-    ['cfa:agent-sign-in', { runtime: 'claude_code' }],
-    ['cfa:agent-sign-in', { runtime: '' }],
-    ['cfa:agent-sign-in', { runtime: 'x' }],
+    ['cfa:agent-runtime-login', { runtime: 'claude_code', profile: '9th' }],
+    ['cfa:agent-runtime-login', { runtime: '', profile: '' }],
   ])
 })

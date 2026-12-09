@@ -494,19 +494,28 @@ function registerIpc () {
     target: 'Stops cma-agent and removes it from ~/.configure-my-ai',
     allowLabel: 'Uninstall',
   }, () => agentInstaller.uninstall()))
-  // "Sign in" on this computer's Devices row (cmaiDesktop.agent.signIn): a
-  // terminal window opens on the coding CLI's own sign-in, so nobody has to
-  // type `cma-agent runtimes:login …`. No approval card: the window is
-  // visible, does nothing until the user acts in it, and the command is the
-  // companion's own with a CLI id checked against a fixed list. Same origin
-  // gate; logged with the rest. Answers { ok } or { ok: false, error }.
-  ipcMain.handle('cfa:agent-sign-in', async (event, input) => {
+  // "Sign in" / "Sign in again" for a coding CLI on this computer
+  // (cmaiDesktop.agent.runtimeLogin): a terminal window opens on the CLI's
+  // own sign-in, so nobody has to type `cma-agent runtimes:login …`. No
+  // approval card: the window is visible, does nothing until the user acts
+  // in it, and the command is the companion's own with a CLI id checked
+  // against a fixed list and a login name checked against its format. Same
+  // origin gate; logged with the rest. Answers { ok, runtime, profile } once
+  // the window is open, or { ok: false, error }; how the sign-in ended goes
+  // to the page afterwards as cfa:agent-login-result.
+  ipcMain.handle('cfa:agent-runtime-login', async (event, input) => {
     if (!fromAppFrame(event) || !agentInstaller) return null
     const target = `Opens a terminal window to sign in ${String((input && input.runtime) || '').slice(0, 40)}`
     try {
-      const result = await agentInstaller.signIn({ runtime: input && input.runtime })
-      localAccess?.recordResult({ tool: 'sign_in_agent', target, ok: true })
-      return { ok: true, runtime: result.runtime }
+      const result = await agentInstaller.signIn({
+        runtime: input && input.runtime,
+        profile: input && input.profile,
+        onResult: (outcome) => {
+          localAccess?.recordResult({ tool: 'sign_in_agent', target, ok: outcome.ok })
+          if (!event.sender.isDestroyed()) event.sender.send('cfa:agent-login-result', outcome)
+        },
+      })
+      return { ok: true, runtime: result.runtime, profile: result.profile }
     } catch (error) {
       localAccess?.recordResult({ tool: 'sign_in_agent', target, ok: false })
       return { ok: false, error: String(error.message || error).slice(0, 400) }

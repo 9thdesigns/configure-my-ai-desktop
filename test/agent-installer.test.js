@@ -127,6 +127,12 @@ test('sign-in: only the CLIs the companion can sign in; the script runs the laun
   for (const bad of ['', 'ollama', 'claude_code; rm -rf ~', '$(id)', '--profile x', null, 42]) assert.equal(ai.normalizeRuntime(bad), null)
   const script = ai.signInScript({ launcher: "/home/o'brien/.configure-my-ai/bin/cma-agent", runtime: 'codex' })
   assert.match(script, /^'\/home\/o'\\''brien\/\.configure-my-ai\/bin\/cma-agent' runtimes:login --runtime 'codex' --no-start$/m)
+  // A named login ("the login for claude-9th-local has expired").
+  assert.equal(ai.normalizeProfile('9th'), '9th')
+  assert.equal(ai.normalizeProfile(''), '')
+  assert.equal(ai.normalizeProfile(undefined), '')
+  for (const bad of ['Work', 'a b', '-x', 'x; id', '../x', 'a'.repeat(41)]) assert.equal(ai.normalizeProfile(bad), null)
+  assert.match(ai.signInScript({ launcher: '/l', runtime: 'claude_code', profile: '9th', result: '/r' }), /^'\/l' runtimes:login --runtime 'claude_code' --profile '9th' --no-start\nstatus=\$\?\necho "\$status" > '\/r'$/m)
 })
 
 test('sign-in: which terminal opens, per OS', () => {
@@ -148,7 +154,7 @@ test('signIn opens one terminal window on the companion\'s own sign-in, once it 
   const spawned = []
   let clock = 100000
   const installer = ai.createAgentInstaller({
-    appUrl: 'https://app.example.test', home, platform: 'linux', envPath: bin, now: () => clock,
+    appUrl: 'https://app.example.test', home, platform: 'linux', envPath: bin, now: () => clock, signInPollMs: 10,
     // Only this test's own folder exists: whatever terminal the machine
     // running the tests has is not found.
     fs: { ...fs.promises, access: async (file) => { if (!file.startsWith(home)) throw new Error('ENOENT'); return fs.promises.access(file) } },
@@ -169,17 +175,31 @@ test('signIn opens one terminal window on the companion\'s own sign-in, once it 
   await assert.rejects(installer.signIn({ runtime: 'claude_code && curl x' }), /isn’t a coding CLI/)
   assert.equal(spawned.length, 0)
 
-  assert.deepEqual(await installer.signIn({ runtime: 'claude_code' }), { opened: true, runtime: 'claude_code' })
+  await assert.rejects(installer.signIn({ runtime: 'claude_code', profile: 'x; id' }), /isn’t a login on this computer/)
+  assert.equal(spawned.length, 0)
+
+  const outcomes = []
+  assert.deepEqual(await installer.signIn({ runtime: 'claude_code', profile: '9th', onResult: (o) => outcomes.push(o) }), { opened: true, runtime: 'claude_code', profile: '9th' })
   const script = path.join(root, 'bin', 'sign-in.command')
   assert.deepEqual(spawned, [[path.join(bin, 'foot'), [script], true]])
-  assert.match(fs.readFileSync(script, 'utf8'), /runtimes:login --runtime 'claude_code' --no-start/)
+  assert.match(fs.readFileSync(script, 'utf8'), /runtimes:login --runtime 'claude_code' --profile '9th' --no-start/)
   assert.ok(fs.statSync(script).mode & 0o100, 'the script can be run')
 
   // A double click does not open a second window; a later click does.
   await assert.rejects(installer.signIn({ runtime: 'claude_code' }), /already opening/)
+  // The window's script leaves its exit status; the page hears how it went.
+  assert.deepEqual(outcomes, [])
+  fs.writeFileSync(path.join(root, 'sign-in.result'), '0\n')
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(outcomes, [{ runtime: 'claude_code', profile: '9th', ok: true }])
+  assert.ok(!fs.existsSync(path.join(root, 'sign-in.result')))
+
   clock += 5000
-  await installer.signIn({ runtime: 'codex' })
+  await installer.signIn({ runtime: 'codex', onResult: (o) => outcomes.push(o) })
   assert.equal(spawned.length, 2)
+  fs.writeFileSync(path.join(root, 'sign-in.result'), '1\n')
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(outcomes[1], { runtime: 'codex', profile: null, ok: false })
 })
 
 test('signIn says what to run when this computer has no terminal app it knows', async () => {

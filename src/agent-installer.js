@@ -67,6 +67,12 @@ const PAIRING_CODE = /^[A-Z0-9]{4}-?[A-Z0-9]{4}$/
 const SIGN_IN_RUNTIMES = Object.freeze(['claude_code', 'codex', 'cursor', 'grok'])
 // A second window within this long is a double click, or a page in a loop.
 const SIGN_IN_GAP_MS = 3000
+// A login's name on this computer, as the companion slugs it (its
+// src/config.js slugify): "9th", "work", "default".
+const PROFILE_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
+// How often, and for how long, the window's outcome is looked for.
+const SIGN_IN_POLL_MS = 2000
+const SIGN_IN_WAIT_MS = 15 * 60 * 1000
 
 const STEP_TIMEOUT_MS = 10 * 60 * 1000
 // tar, launchctl and systemctl, whatever PATH the app was opened with.
@@ -94,6 +100,13 @@ function normalizeRuntime (id) {
   return SIGN_IN_RUNTIMES.includes(value) ? value : null
 }
 
+// '' (no login named: the one unnamed work runs on) or a slug; null if not one.
+function normalizeProfile (slug) {
+  if (slug == null || slug === '') return ''
+  const value = String(slug).trim()
+  return PROFILE_SLUG.test(value) ? value : null
+}
+
 function nodeMajor (versionText) {
   const m = String(versionText || '').trim().match(/^v?(\d+)\.\d+\.\d+/)
   return m ? Number(m[1]) : null
@@ -108,6 +121,7 @@ function paths (home) {
     binDir: path.join(root, 'bin'),
     launcher: path.join(root, 'bin', 'cma-agent'),
     signInScript: path.join(root, 'bin', 'sign-in.command'),
+    signInResult: path.join(root, 'sign-in.result'),
     logs: path.join(root, 'logs'),
     log: path.join(root, 'logs', 'agent.log'),
     state: path.join(root, 'desktop-install.json'),
@@ -188,12 +202,14 @@ function launcherScript ({ nodeBin, pathValue, npmPrefix, agentMain, agentHome }
 // as the login item, and a second one in this window would fight it. The
 // last lines are for someone who has never used a terminal: what happened,
 // and that the window can go.
-function signInScript ({ launcher, runtime }) {
+function signInScript ({ launcher, runtime, profile = '', result }) {
   return [
     '#!/bin/sh',
     '# Written by the Configure My AI desktop app ("Sign in" on the Devices page).',
-    `${shQuote(launcher)} runtimes:login --runtime ${shQuote(runtime)} --no-start`,
+    `${shQuote(launcher)} runtimes:login --runtime ${shQuote(runtime)}${profile ? ` --profile ${shQuote(profile)}` : ''} --no-start`,
     'status=$?',
+    // The app reads this to tell the page how it went.
+    ...(result ? [`echo "$status" > ${shQuote(result)}`] : []),
     'echo',
     'if [ "$status" -eq 0 ]; then',
     '  echo "Signed in. cma-agent is already running in the background: there is nothing else to run."',
@@ -297,6 +313,8 @@ function createAgentInstaller ({
   shell = process.env.SHELL || '/bin/zsh',
   terminal = process.env.TERMINAL || '',
   now = Date.now,
+  signInPollMs = SIGN_IN_POLL_MS,
+  signInWaitMs = SIGN_IN_WAIT_MS,
   log = () => {},
 } = {}) {
   const p = paths(home)
@@ -623,20 +641,45 @@ function createAgentInstaller ({
     }).then(status)
   }
 
-  // Open a terminal window on the coding CLI's own sign-in. The window is
-  // the user's from there: this resolves once it has opened, not when they
-  // have signed in (the companion reports the new login to the server, and
-  // the Devices row picks it up).
-  async function signIn ({ runtime } = {}) {
+  // One watcher at a time: a newer window replaces the older one's.
+  let signInWatch = null
+  function watchSignIn (who, onResult) {
+    if (signInWatch) clearInterval(signInWatch)
+    const started = now()
+    const timer = setInterval(async () => {
+      const text = await fs.readFile(p.signInResult, 'utf8').catch(() => null)
+      const done = text !== null && /^\d+\s*$/.test(text)
+      if (!done && now() - started < signInWaitMs) return
+      clearInterval(timer)
+      if (signInWatch === timer) signInWatch = null
+      if (!done) return
+      await fs.rm(p.signInResult, { force: true }).catch(() => {})
+      try { onResult({ ...who, ok: Number(text) === 0 }) } catch {}
+    }, signInPollMs)
+    timer.unref?.()
+    signInWatch = timer
+  }
+
+  // Open a terminal window on the coding CLI's own sign-in, for the login
+  // named (`profile`, a slug) or the one unnamed work runs on. The window is
+  // the user's from there: this resolves once it has opened. How it ended
+  // arrives later through onResult({ runtime, profile, ok }), read from the
+  // exit status the window's script leaves behind; a window closed without
+  // finishing reports nothing.
+  async function signIn ({ runtime, profile, onResult } = {}) {
     if (!isSupported(platform)) throw new Error(unsupportedMessage(platform))
     const id = normalizeRuntime(runtime)
     if (!id) throw new Error('That isn’t a coding CLI this app can sign in. Reload the Devices page and try again.')
+    const slug = normalizeProfile(profile)
+    if (slug === null) throw new Error('That isn’t a login on this computer. Reload the Devices page and try again.')
     if (busy) throw new Error('Setup is still running on this computer. Try again when it finishes.')
     if (!(await readJson(p.state)) || !(await exists(p.launcher))) throw new Error('cma-agent isn’t set up on this computer yet.')
     if (now() - lastSignIn < SIGN_IN_GAP_MS) throw new Error('The sign-in window is already opening.')
     lastSignIn = now()
 
-    await fs.writeFile(p.signInScript, signInScript({ launcher: p.launcher, runtime: id }), { mode: 0o755 })
+    const manual = `${p.launcher} runtimes:login --runtime ${id}${slug ? ` --profile ${slug}` : ''}`
+    await fs.rm(p.signInResult, { force: true })
+    await fs.writeFile(p.signInScript, signInScript({ launcher: p.launcher, runtime: id, profile: slug, result: p.signInResult }), { mode: 0o755 })
     await fs.chmod(p.signInScript, 0o755)
     // Where each terminal app is, looked up first: on Linux the app runs
     // with whatever PATH the desktop session gave it.
@@ -651,7 +694,7 @@ function createAgentInstaller ({
     }
     const resolved = terminalCommand({ platform, script: p.signInScript, preferred: terminal, has: (name) => found.has(name) })
     if (!resolved) {
-      throw new Error(`Couldn’t find a terminal app to open. Open one yourself and run: ${p.launcher} runtimes:login --runtime ${id}`)
+      throw new Error(`Couldn’t find a terminal app to open. Open one yourself and run: ${manual}`)
     }
     const file = found.get(resolved[0]) || resolved[0]
     await new Promise((resolve, reject) => {
@@ -665,9 +708,10 @@ function createAgentInstaller ({
       child.once('error', reject)
       child.once('spawn', resolve)
       child.unref()
-    }).catch(() => { throw new Error(`Couldn’t open a terminal window. Open one yourself and run: ${p.launcher} runtimes:login --runtime ${id}`) })
+    }).catch(() => { throw new Error(`Couldn’t open a terminal window. Open one yourself and run: ${manual}`) })
     log(`sign-in window opened for ${id} (${path.basename(file)})`)
-    return { opened: true, runtime: id }
+    if (typeof onResult === 'function') watchSignIn({ runtime: id, profile: slug || null }, onResult)
+    return { opened: true, runtime: id, profile: slug || null }
   }
 
   // App launch: a companion with no login item (no systemd) is started here.
@@ -688,6 +732,7 @@ module.exports = {
   unsupportedMessage,
   normalizeCode,
   normalizeRuntime,
+  normalizeProfile,
   signInScript,
   terminalCommand,
   SIGN_IN_RUNTIMES,
