@@ -42,7 +42,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { validId, dockBots, stateLabel, focusedBot } = require('./widget-state')
-const { popoverConversation, actionIn, interruptedIn, voiceMemoUrlIn } = require('./widget-chat')
+const { popoverConversation, actionIn, interruptedIn, voiceMemoUrlIn, noticeIn } = require('./widget-chat')
 const { isPaused, reorder, seatContextMenuTemplate, pickerBots, dockFull, MAX_PINNED } = require('./widget-seats')
 const { UNSUPPORTED_RETRY_MS, rendererThreads, threadUrl } = require('./widget-threads')
 const { workspaceMenuItems, currentWorkspace } = require('./workspaces')
@@ -411,7 +411,7 @@ const DRAG_TICK_MS = 16
 const TRIM_DELAY_MS = 700
 const CLOSE_MS = 320
 
-function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, openLink = () => {}, copyText = () => {}, fetchAudio = async () => null, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, cableLive = () => false, onSent = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
+function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, openLink = () => {}, copyText = () => {}, fetchAudio = async () => null, noticeActions = async () => null, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, cableLive = () => false, onSent = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
   const { BrowserWindow, screen, session } = electron
   // Files staged for a chat's next message (drop, paste), by bot: the bytes
   // stay here (staged-files.js); dropped with the chat, like a screenshot.
@@ -1380,6 +1380,22 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
       if (fromWidget(event)) prefs.set({ shareScreen: on === true })
     })
     ipcMain.handle('cma-widget:decide', reply((input) => feed.decide(input, pinOptions(validId(input?.bot_id)))))
+    // A reply's notice: the one-line sign-in, or the recovery card's actions
+    // (provider-notice.js). The page sends the bot, the message and the
+    // action id; main runs what it validated in the conversation the chat
+    // shows, then pushes the fresh conversation. Answers { ok, error? }.
+    ipcMain.handle('cma-widget:notice-action', async (event, input) => {
+      const id = validId(input && input.bot_id)
+      if (!fromWidget(event) || !id || !shownConversation || shownConversation.botId !== id) return { ok: false, error: 'That isn’t there any more.' }
+      const messageId = typeof input.message_id === 'string' ? input.message_id : null
+      const notice = noticeIn(shownConversation.conversation, messageId)
+      if (!notice) return { ok: false, error: 'That isn’t there any more.' }
+      const result = await noticeActions({ botId: id, messageId, notice, actionId: typeof input.action_id === 'string' ? input.action_id : null }).catch(() => null)
+      if (result?.conversation) send('cma-widget:conversation', await popoverFor(id, result.conversation))
+      else if (result?.ok) loadConversation()
+      if (result?.opened) collapse()
+      return result ? { ok: result.ok !== false, ...(result.error ? { error: result.error } : {}) } : { ok: false, error: 'That didn’t work. Try again.' }
+    })
     // A voice memo's audio (voice-memo-view.js): the page sends the bot and
     // the message id; main fetches the url it validated in the conversation
     // the chat shows (voice-memo-audio.js) and answers { bytes, type }.

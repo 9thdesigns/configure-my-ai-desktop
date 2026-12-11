@@ -54,6 +54,7 @@ const { baseName, mimeFor, isImage } = require('./chat-attachments')
 const directives = require('./chat-directives')
 const chatActions = require('./chat-actions')
 const voiceMemo = require('./voice-memo-view')
+const providerNotice = require('./provider-notice')
 const chatInterrupted = require('./chat-interrupted')
 
 const MESSAGE_LIMIT = 20
@@ -190,6 +191,11 @@ function validMessage (input) {
 //   { kind, text, device_id, machine, runtime, runtime_name, profile, action: { label } | null }
 const NOTICE_KINDS = Object.freeze(['runtime_login_expired'])
 function validNotice (input) {
+  // The recovery card (batch 2108 C1): another provider answered, with the
+  // buttons that apply (provider-notice.js).
+  // Told by its code and actions, whatever the kind (provider-notice.js).
+  if (providerNotice.isRecovery(input)) return providerNotice.validProviderNotice(input)
+  if (input && typeof input === 'object' && input.kind === providerNotice.KIND) return null
   if (!input || typeof input !== 'object' || !NOTICE_KINDS.includes(input.kind)) return null
   const deviceId = validId(input.device_id)
   const text = cleanText(input.text, 300)
@@ -209,7 +215,11 @@ function validNotice (input) {
 
 // What a page may see of a notice: its line and its button's label, keyed
 // by the message (the page sends that back; main has the rest).
-const rendererNotice = (m) => (m && m.notice ? { id: m.id, kind: m.notice.kind, text: m.notice.text, label: m.notice.action ? m.notice.action.label : null } : null)
+const rendererNotice = (m) => {
+  if (!m || !m.notice) return null
+  if (m.notice.kind === providerNotice.KIND) return providerNotice.rendererProviderNotice(m.id, m.notice)
+  return { id: m.id, kind: m.notice.kind, text: m.notice.text, label: m.notice.action ? m.notice.action.label : null }
+}
 
 // A message as a page may see it: its action cards without their urls (the
 // page sends back an id; main opens the url it validated), its notice

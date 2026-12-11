@@ -31,6 +31,7 @@ function stubBridge () {
     sendMessage: async (botId, body) => (cma.sendResult ? cma.sendResult(botId, body) : null),
     answer: async () => null,
     decide: async (input) => { cma.calls.push(['decide', input]); return null },
+    noticeAction: async (botId, messageId, actionId) => { cma.calls.push(['noticeAction', botId, messageId, actionId]); return { ok: true } },
     voiceMemo: async (botId, messageId) => { cma.calls.push(['voiceMemo', botId, messageId]); return cma.memoAudio ? { bytes: new Uint8Array(cma.memoAudio), type: 'audio/wav' } : null },
     resume: async (botId, pieceId) => { cma.calls.push(['resume', botId, pieceId]); return cma.resumeResult ? cma.resumeResult(botId, pieceId) : null },
   }
@@ -382,4 +383,15 @@ pageTest('chat: a poll that brings "Always allow" for the card already up draws 
   await push(page, thread(1, 2, { pending: { ...pending, always_allow: true, always_allow_label: 'Always allow' } }))
   await flush(page)
   assert.equal(await page.locator('[data-role="always-allow"]').count(), 1)
+})
+
+pageTest('chat: a reply another provider answered shows the recovery card; a button sends the bot, message and action', async (page) => {
+  const notice = { id: 'r1', kind: 'provider_failure', code: 'outage', text: 'OpenAI isn’t responding.', note: 'Configure My AI answered this one.', compact: false,
+    actions: [{ id: 'switch', label: 'Switch to Claude', primary: true }, { id: 'use_cma', label: 'Use Configure My AI', primary: false }, { id: 'retry', label: 'Retry', primary: false }] }
+  await openChat(page, thread(1, 1, { messages: [{ id: 'r1', role: 'assistant', body: 'Here is the summary.', created_at: new Date().toISOString(), notice }] }))
+  const card = page.locator('[data-message-id="r1"] .msg-notice.is-recovery')
+  assert.equal(await card.locator('.notice-text').textContent(), 'OpenAI isn’t responding.')
+  assert.deepEqual(await card.locator('.notice-action').allTextContents(), ['Switch to Claude', 'Use Configure My AI', 'Retry'])
+  await card.locator('[data-action-id="retry"]').click()
+  assert.deepEqual(await page.evaluate(() => window.__cma.calls.filter((c) => c[0] === 'noticeAction')), [['noticeAction', 'bot-1', 'r1', 'retry']])
 })

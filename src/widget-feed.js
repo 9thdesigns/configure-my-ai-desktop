@@ -24,6 +24,7 @@ const { widgetStateFrom, validId } = require('./widget-state')
 const { messagesPath, conversationFrom, composeFrom, answerFrom, decisionFrom, attachmentError, attachmentMessage, multipartBody } = require('./widget-chat')
 const { threadsPath, threadsResult } = require('./widget-threads')
 const { RESUME_PATH } = require('./chat-interrupted')
+const { providerActionsPath } = require('./provider-notice')
 const { APP_URL, isAppUrl } = require('./url-policy')
 
 const WIDGET_JSON_PATH = '/desktop/widget.json'
@@ -285,6 +286,17 @@ function createWidgetFeed ({ store, request, stream = null, onStream = () => {},
         return { error: error || 'That couldn’t be resumed.', ...(conversation ? { conversation } : {}) }
       }
       return null
+    },
+
+    // One of a recovery card's actions (provider-notice.js): POST
+    // /desktop/widget/messages/:id/provider_actions { id, credential_id? }
+    // → { status, json }. The body is main's, rebuilt from the notice it
+    // validated.
+    providerAction (messageId, body) {
+      const path = providerActionsPath(messageId)
+      if (!path || !body || typeof body.id !== 'string') return Promise.resolve(null)
+      const out = { id: body.id, ...(typeof body.credential_id === 'string' ? { credential_id: body.credential_id } : {}) }
+      return write('POST', path, out).then((res) => { refresh().catch(() => {}); return res })
     },
 
     // Sign a coding CLI in again on another computer (a Manager reply's

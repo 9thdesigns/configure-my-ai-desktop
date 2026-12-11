@@ -23,7 +23,7 @@ function stubBridge () {
   const on = (name) => (fn) => { cma[name] = fn }
   const call = (name) => (...args) => { cma.calls.push([name, ...args]) }
   window.cmaIsland = {
-    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight', 'resetSession', 'openLink', 'openAttachment', 'copy', 'attachment', 'openAction', 'noticeAction'].map((n) => [n, call(n)])),
+    ...Object.fromEntries(['ready', 'drag', 'hover', 'activate', 'compose', 'collapse', 'openInApp', 'openApp', 'move', 'reportHitRects', 'reportHeight', 'resetSession', 'openLink', 'openAttachment', 'copy', 'attachment', 'openAction'].map((n) => [n, call(n)])),
     stageFiles: async (files) => { cma.calls.push(['stageFiles', files.map((f) => [f.name, f.type, f.data ? f.data.length : null])]); return true },
     onView: on('view'),
     onLayout: on('layout'),
@@ -35,6 +35,7 @@ function stubBridge () {
     decide: async () => false,
     voiceMemo: async (id) => { cma.calls.push(['voiceMemo', id]); return null },
     resume: async (id) => { cma.calls.push(['resume', id]); return cma.resumeResult || { ok: true } },
+    noticeAction: async (...args) => { cma.calls.push(['noticeAction', ...args]); return args.length > 1 ? (cma.noticeResult || { ok: true }) : undefined },
   }
 }
 
@@ -676,4 +677,25 @@ pageTest('interrupted work in the Manager\'s thread: a row with Resume above the
   // Main pushes the thread without it once resumed: the row goes.
   await page.evaluate((c) => window.__cma.composer(c), COMPOSER)
   assert.equal(await page.isVisible('[data-role="interrupted"]'), false)
+})
+
+pageTest('the recovery card: the line, the note and the buttons that apply; a click disables them, a refusal shows in the row', async (page) => {
+  const notice = { id: '2', kind: 'provider_failure', code: 'login_expired', text: 'Your Claude login on claude-9th-local expired.', note: 'Configure My AI answered this one.', compact: false,
+    actions: [{ id: 'sign_in', label: 'Sign in again', primary: true }, { id: 'use_cma', label: 'Use Configure My AI', primary: false }] }
+  const compact = { ...notice, id: '3', compact: true, text: 'Still signed out of Claude. Configure My AI answered.', note: null, actions: [notice.actions[0]] }
+  await open(page, { ...COMPOSER, history: [{ id: '1', role: 'user', body: 'hi' }, { id: '2', role: 'assistant', body: 'Hello! How can I help?', notice }, { id: '3', role: 'assistant', body: 'Sure.', notice: compact }] })
+  await page.clock.runFor(600)
+  const card = page.locator('.compose-line.is-theirs').nth(0).locator('.msg-notice.is-recovery')
+  assert.equal(await card.getAttribute('role'), 'group')
+  assert.equal(await card.locator('.notice-text').textContent(), 'Your Claude login on claude-9th-local expired.')
+  assert.equal(await card.locator('.notice-note').textContent(), 'Configure My AI answered this one.')
+  assert.deepEqual(await card.locator('.notice-action').allTextContents(), ['Sign in again', 'Use Configure My AI'])
+  assert.equal(await page.locator('.compose-line.is-theirs').nth(1).locator('.notice-action').count(), 1, 'a repeat: one line, the primary only')
+  assert.ok(!(await page.locator('[data-role="lines"]').textContent()).match(/cma-agent|runtimes:login/))
+  await page.evaluate(() => { window.__cma.noticeResult = { ok: false, error: 'That didn’t work. Try again.' } })
+  await card.locator('[data-action-id="use_cma"]').click()
+  await page.clock.runFor(50)
+  assert.deepEqual((await calls(page, 'noticeAction')).at(-1), ['noticeAction', '2', 'use_cma'])
+  assert.equal(await card.locator('.notice-error').textContent(), 'That didn’t work. Try again.')
+  assert.equal(await card.locator('.notice-action:disabled').count(), 0, 'enabled again once main answered')
 })
