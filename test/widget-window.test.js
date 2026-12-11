@@ -136,9 +136,10 @@ test('every widget IPC is gated to the widget page in the widget window', () => 
   const src = fs.readFileSync(path.join(__dirname, '../src/widget-window.js'), 'utf8')
   const ipc = src.slice(src.indexOf('function registerIpc'))
   const handlers = ipc.match(/ipcMain\.(on|handle)\('cma-widget:[a-z-]+'/g)
-  // 30 with resume (interrupted work, chat-interrupted.js) and voice-memo
-  // (a voice memo's audio, voice-memo-audio.js).
-  assert.equal(handlers.length, 30)
+  // 31 with resume (interrupted work, chat-interrupted.js), voice-memo (a
+  // voice memo's audio, voice-memo-audio.js) and notice-action (the
+  // recovery card, provider-notice.js).
+  assert.equal(handlers.length, 31)
   for (const handler of ipc.split(/ipcMain\.(?:on|handle)\(/).slice(1)) {
     assert.match(handler.slice(0, 220), /fromWidget\(event\)|, reply\(/, handler.slice(0, 40))
   }

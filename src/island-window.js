@@ -25,7 +25,8 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 const { validId, focusedBot, dockBots, botById } = require('./widget-state')
-const { pendingFromState, actionIn, noticeIn, interruptedIn, voiceMemoUrlIn } = require('./widget-chat')
+const { pendingFromState, actionIn, noticeIn, interruptedIn, voiceMemoUrlIn, conversationFrom } = require('./widget-chat')
+const { createNoticeActions } = require('./provider-notice')
 const { widgetWindowOptions, validRects, cursorOverRects } = require('./widget-window')
 const placement = require('./widget-placement')
 const edges = require('./island-placement')
@@ -368,7 +369,7 @@ const sameBounds = (a, b) => Boolean(a && b) && a.x === b.x && a.y === b.y && a.
 //   copyText(t)   — Copy on a code block or table
 //   showInFolder(p), openScreenSettings()
 //   localTools()  — "Allow Bots to Ask to Use This Computer" is on
-function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, fetchAudio = async () => null, runtimeSignIn = async () => null, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
+function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, fetchAudio = async () => null, runtimeSignIn = async () => null, noticeActions = null, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
   const { BrowserWindow, screen, session, globalShortcut } = electron
 
   // --- Shared across every display's island ---------------------------------------
@@ -1604,10 +1605,32 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     // page sends only the message id; the notice (its device, CLI and login)
     // is the one main validated. Main signs the CLI in on this computer, or
     // has the server start it on the other one and opens its sign-in page.
-    on('cma-island:notice-action', (s, messageId) => {
-      const notice = noticeIn(managerConversation, messageId)
-      if (!notice || !notice.action) return
-      Promise.resolve(runtimeSignIn(notice)).then((outcome) => { if (outcome && outcome.opened) s.collapse() }).catch(() => {})
+    //
+    // The recovery card (provider-notice.js) sends an action id too; main
+    // runs it with what it validated: the shell's sign-in, a page of ours in
+    // the app window, a billing page in the browser, or the server's
+    // provider action, then refreshes the thread. Answers { ok, error? }.
+    // Without main's runner (an older main, the tests), one built here from
+    // the same parts: the shell's sign-in, the feed, the app window.
+    const runNotice = noticeActions || createNoticeActions({
+      runtimeSignIn,
+      providerAction: (id, body) => feed?.providerAction?.(id, body),
+      openInApp: (url) => openBot(composer.MANAGER_ID, url),
+      openLink,
+      conversationFrom,
+    })
+    handle('cma-island:notice-action', async (s, messageId, actionId) => {
+      const notice = noticeIn(managerConversation, typeof messageId === 'string' ? messageId : null)
+      if (!notice || (notice.kind !== 'provider_failure' && !notice.action)) return { ok: false, error: 'That isn’t there any more.' }
+      const result = await runNotice({ botId: composer.MANAGER_ID, messageId, notice, actionId: typeof actionId === 'string' ? actionId : null }).catch(() => null)
+      if (result?.conversation && !managerFresh) {
+        managerConversation = result.conversation
+        pushComposer()
+      } else if (result?.ok && notice.kind === 'provider_failure') {
+        loadManager().catch(() => {})
+      }
+      if (result?.opened) s.collapse()
+      return result ? { ok: result.ok !== false, ...(result.error ? { error: result.error } : {}) } : { ok: false, error: 'That didn’t work. Try again.' }
     })
 
     // A voice memo's audio in the Manager's thread (voice-memo-view.js):

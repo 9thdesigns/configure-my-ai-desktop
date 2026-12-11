@@ -176,3 +176,18 @@ button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
    their room; the refusal line stays outside it, always in view. */
 .compose-interrupted { flex: none; }
 .compose-interrupted .chat-interrupted { max-height: 150px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.22) transparent; }
+
+/* The recovery card under a reply another provider answered (chat-actions.js
+   recoveryNode, batch 2108 C4): the line, the note, and the buttons that
+   apply, wrapping; text-style and bold like the one-line notice. */
+.msg-notice.is-recovery { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin-top: 10px; }
+.msg-notice.is-recovery:first-child { margin-top: 0; }
+.notice-copy { display: flex; flex-direction: column; gap: 2px; }
+.msg-notice.is-recovery .notice-text { flex: none; opacity: 0.85; }
+.notice-note { font-size: 12px; line-height: 16px; opacity: 0.6; }
+.notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-top: 2px; }
+.notice-actions .notice-action { min-height: 32px; padding: 0; }
+.notice-actions .notice-action:not(.is-primary) { text-decoration: none; opacity: 0.8; }
+.notice-actions .notice-action:disabled { opacity: 0.45; cursor: default; }
+.notice-error { flex-basis: 100%; font-size: 12px; line-height: 16px; color: #d9534f; }
+.notice-error[hidden] { display: none; }

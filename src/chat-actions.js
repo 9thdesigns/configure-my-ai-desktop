@@ -132,6 +132,7 @@
   // button sends main the message's id; main does the rest.
   function noticeNode (notice, doc, { onAction = () => {} } = {}) {
     if (!notice || typeof notice.text !== 'string' || !notice.text) return null
+    if (Array.isArray(notice.actions)) return recoveryNode(notice, doc, onAction)
     const row = doc.createElement('div')
     row.className = 'msg-notice'
     row.setAttribute('role', 'note')
@@ -148,6 +149,64 @@
       row.append(button)
     }
     return row
+  }
+
+  // The recovery card (batch 2108 C1/C4): what went wrong in plain words,
+  // "Configure My AI answered this one.", and the buttons that apply —
+  // text-style, bold, like the one-line notice's. A click disables them
+  // until main answers; a failure shows in the same row. onAction(messageId,
+  // actionId) → Promise<{ ok, error? }>.
+  function recoveryNode (notice, doc, onAction) {
+    const box = doc.createElement('div')
+    box.className = `msg-notice is-recovery${notice.compact ? ' is-compact' : ''}`
+    box.setAttribute('role', 'group')
+    box.setAttribute('aria-label', 'Provider problem')
+    const copy = doc.createElement('div')
+    copy.className = 'notice-copy'
+    copy.setAttribute('aria-live', 'polite')
+    const text = doc.createElement('span')
+    text.className = 'notice-text'
+    text.textContent = notice.compact && notice.note ? `${notice.text} ${notice.note}` : notice.text
+    copy.append(text)
+    if (notice.note && !notice.compact) {
+      const note = doc.createElement('span')
+      note.className = 'notice-note'
+      note.textContent = notice.note
+      copy.append(note)
+    }
+    box.append(copy)
+    const actions = notice.actions.filter((a) => a && typeof a.id === 'string' && typeof a.label === 'string' && a.label).slice(0, 3)
+    if (!actions.length || typeof notice.id !== 'string') return box
+    const row = doc.createElement('div')
+    row.className = 'notice-actions'
+    const error = doc.createElement('span')
+    error.className = 'notice-error'
+    error.setAttribute('role', 'alert')
+    error.hidden = true
+    const buttons = actions.map((a) => {
+      const b = doc.createElement('button')
+      b.type = 'button'
+      b.className = `notice-action${a.primary ? ' is-primary' : ''}`
+      b.dataset.actionId = a.id
+      b.textContent = a.label
+      b.addEventListener('click', async (event) => {
+        event.stopPropagation()
+        if (buttons.some((x) => x.disabled)) return
+        for (const x of buttons) x.disabled = true
+        error.hidden = true
+        let result = null
+        try { result = await onAction(notice.id, a.id) } catch {}
+        for (const x of buttons) x.disabled = false
+        if (result && result.ok === false && result.error) {
+          error.textContent = result.error
+          error.hidden = false
+        }
+      })
+      return b
+    })
+    row.append(...buttons, error)
+    box.append(row)
+    return box
   }
 
   return { validActions, rendererActions, actionNodes, noticeNode, actionUrl, STATES, MAX_ACTIONS }

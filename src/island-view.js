@@ -877,7 +877,8 @@
   const openAction = (id) => api.openAction && api.openAction(id)
   // A reply's notice ("Your Claude login … expired" + Sign in again): the
   // button sends main the message's id.
-  const noticeAction = (id) => api.noticeAction && api.noticeAction(id)
+  // The one-line notice sends the message id; the recovery card, an action id too.
+  const noticeAction = (id, actionId) => (!api.noticeAction ? null : actionId === undefined ? api.noticeAction(id) : api.noticeAction(id, actionId))
   const mdOptions = { onCopy: (text) => api.copy && api.copy(text), onLink: (href) => api.openLink && api.openLink(href) }
   const openAttachment = (url) => api.openAttachment && api.openAttachment(url)
   const bodies = new WeakMap()

@@ -43,6 +43,8 @@ const { initLocalTools } = require('./local-tools-main')
 const { createAppIconController, createElectronRenderer, createElectronApplier } = require('./app-icon')
 const { createAgentInstaller } = require('./agent-installer')
 const { createAudioFetcher } = require('./voice-memo-audio')
+const { createNoticeActions } = require('./provider-notice')
+const { conversationFrom } = require('./widget-chat')
 const { createAgentSetup, setupLinkIn, PROTOCOL: SETUP_PROTOCOL, DEVICES_PATH } = require('./agent-setup')
 const { createElectronScreenShare, openScreenSettings } = require('./screen-share-main')
 const { createAreaSelect } = require('./area-select')
@@ -981,8 +983,26 @@ function startWidgetFeedAndTray () {
   // A Manager voice memo's audio for the dock and the island (their windows
   // have no web session): fetched here, on the signed-in default session.
   const fetchAudio = createAudioFetcher({ net, session, isAppUrl })
+  // "Sign in again" on a Manager reply's notice (src/runtime-sign-in.js).
+  const runtimeSignIn = createRuntimeSignIn({
+    agent: agentInstaller,
+    feed: widgetFeed,
+    openInApp: (url) => { openApp(); mainWindow.loadURL(url) },
+    record: (entry) => localAccess?.recordResult(entry),
+  })
+  // The recovery card's actions, for the dock and the island
+  // (src/provider-notice.js): the shell's sign-in, our pages in the app
+  // window, a billing page in the browser, the server's provider action.
+  const noticeActions = createNoticeActions({
+    runtimeSignIn,
+    providerAction: (messageId, body) => widgetFeed.providerAction(messageId, body),
+    openInApp: (url) => { openApp(); mainWindow.loadURL(url) },
+    openLink: (url) => openChatLink(url),
+    conversationFrom,
+  })
   widget = createWidgetController({
     fetchAudio,
+    noticeActions,
     store: widgetStore,
     openLink: (url) => openChatLink(url),
     copyText: (text) => clipboard.writeText(text),
@@ -1014,15 +1034,9 @@ function startWidgetFeedAndTray () {
   // centre (src/island-window.js): shown while the pref is on — the bot that
   // needs the user, or a calm idle pill. devOverrides: CMA_SIMULATE_NOTCH
   // draws a notch on any display, in unpackaged builds only.
-  // "Sign in again" on a Manager reply's notice (src/runtime-sign-in.js).
-  const runtimeSignIn = createRuntimeSignIn({
-    agent: agentInstaller,
-    feed: widgetFeed,
-    openInApp: (url) => { openApp(); mainWindow.loadURL(url) },
-    record: (entry) => localAccess?.recordResult(entry),
-  })
   island = createIslandController({
     fetchAudio,
+    noticeActions,
     runtimeSignIn,
     store: widgetStore,
     prefs,

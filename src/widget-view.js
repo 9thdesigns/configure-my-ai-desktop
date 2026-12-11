@@ -1341,7 +1341,7 @@
       bodySig.set(row, sig)
       return row.replaceChildren(memoBubble(item.key, memo))
     }
-    paintBody(row, body, files, rich, actions, memo)
+    paintBody(row, body, files, rich, actions, memo, item.role === 'assistant' ? item.notice : null)
   }
 
   // A bubble's words and attachments. A reply with markdown is drawn by
@@ -1350,16 +1350,22 @@
   // Attachments are thumbnails (click to open) and file cards, names only.
   // Redrawn only when what it shows changes.
   const bodySig = new WeakMap()
-  function paintBody (row, body, files, rich, actions = null, memo = null) {
-    const sig = `${rich ? 1 : 0}\u0000${body}\u0000${files ? JSON.stringify(files.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${actions ? JSON.stringify(actions) : ''}\u0000${memo ? `${memo.state}:${memo.reason}` : ''}`
+  // A reply's notice (chat-actions.js noticeNode: the one-line sign-in, or
+  // the recovery card): its actions go to main by message and action id.
+  const noticeAction = (id, actionId) => (typeof api.noticeAction === 'function' ? api.noticeAction(layout.botId, id, actionId) : null)
+
+  function paintBody (row, body, files, rich, actions = null, memo = null, notice = null) {
+    const note = notice && cardsApi && typeof notice.text === 'string' ? notice : null
+    const sig = `${rich ? 1 : 0}\u0000${body}\u0000${files ? JSON.stringify(files.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${actions ? JSON.stringify(actions) : ''}\u0000${memo ? `${memo.state}:${memo.reason}` : ''}\u0000${note ? JSON.stringify(note) : ''}`
     if (bodySig.get(row) === sig) return
     bodySig.set(row, sig)
-    if (!rich && !files && !actions && !memo) return setRowText(row, body)
+    if (!rich && !files && !actions && !memo && !note) return setRowText(row, body)
     const cards = files && att ? att.attachmentNodes(files, document, { onOpen: openAttachment }) : null
     const actionCards = actions && cardsApi ? cardsApi.actionNodes(actions, document, { onOpen: openAction }) : null
     const status = memo && memoApi ? memoApi.memoStatusNode(memo, document) : null
+    const noticeRow = note ? cardsApi.noticeNode(note, document, { onAction: noticeAction }) : null
     const words = rich ? [md.render(body, document, mdOptions)] : body ? [document.createTextNode(body)] : []
-    row.replaceChildren(...words, ...(status ? [status] : []), ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []))
+    row.replaceChildren(...words, ...(status ? [status] : []), ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []), ...(noticeRow ? [noticeRow] : []))
   }
 
   // The working row over the typing bubble (Grok Bot's): the bot's face,
