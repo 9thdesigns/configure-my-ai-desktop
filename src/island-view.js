@@ -54,7 +54,7 @@
       const menuEl = document.querySelector('[data-role="menu"]')
       let natural = shellOpen && clipEl ? Math.max(island.offsetHeight, clipEl.scrollHeight) : island.offsetHeight
       // An open actions menu hangs below the island (top edge): room for it.
-      if (menuEl && !menuEl.hidden) for (const m of document.querySelectorAll('.menu:not([hidden])')) natural = Math.max(natural, m.offsetTop + m.offsetHeight + 8)
+      if (menuEl && !menuEl.hidden) for (const m of document.querySelectorAll('.menu:not([hidden]):not([inert])')) natural = Math.max(natural, m.offsetTop + m.offsetHeight + 8)
       api.reportHeight(Math.ceil(natural))
       reportHitRects()
     })
@@ -69,7 +69,8 @@
     if (typeof api.reportHitRects !== 'function') return
     const r = island.getBoundingClientRect()
     const rects = [{ x: r.left - SLACK, y: r.top - SLACK, width: r.width + SLACK * 2, height: r.height + SLACK * 2 }]
-    for (const m of document.querySelectorAll('.menu:not([hidden])')) {
+    // A menu on its way out (inert) is already gone from the hit area.
+    for (const m of document.querySelectorAll('.menu:not([hidden]):not([inert])')) {
       const b = m.getBoundingClientRect()
       rects.push({ x: b.left - SLACK, y: b.top - SLACK, width: b.width + SLACK * 2, height: b.height + SLACK * 2 })
     }
@@ -1368,11 +1369,54 @@
     { id: 'voice', label: 'Voice note', key: 'V', icon: 'mic' },
     { id: 'open-app', label: 'Open Manager in app', key: 'O', icon: 'open' },
   ]
-  const MENU_MS = 160
+  // Grok Bot's menu motion: in over 180ms on cubic-bezier(0.16, 1, 0.3, 1),
+  // 0.96 → 1 and fading in from the corner at the trigger; out over 120ms,
+  // ease-in. Reduced motion: opacity only, both ways.
+  const MENU_MS = 180
+  const MENU_OUT_MS = 120
+  const menuIn = cubicBezier(0.16, 1, 0.3, 1)
+  const menuOut = cubicBezier(0.4, 0, 1, 1)
   const menuEl = $('[data-role="menu"]')
   const trigger = composeEls.actions
   let subEl = null
   let menuBusy = false
+  // Bumped by every open and close: a close's fade that a reopen overtook
+  // must not hide the menu that is now open.
+  let menuSeq = 0
+  // Type-ahead: letters typed in quick succession move to the row whose
+  // label starts with them (a row's own key letter picks it, as before).
+  let typed = ''
+  let typedAt = 0
+
+  // cubic-bezier(x1, y1, x2, y2) as t → eased progress (Newton-Raphson on x,
+  // with bisection as the fallback), the same curve CSS would draw.
+  function cubicBezier (x1, y1, x2, y2) {
+    const bx = (t) => ((1 - 3 * x2 + 3 * x1) * t + (3 * x2 - 6 * x1)) * t * t + 3 * x1 * t
+    const by = (t) => ((1 - 3 * y2 + 3 * y1) * t + (3 * y2 - 6 * y1)) * t * t + 3 * y1 * t
+    const dx = (t) => (3 - 9 * x2 + 9 * x1) * t * t + (6 * x2 - 12 * x1) * t + 3 * x1
+    return (x) => {
+      if (x <= 0) return 0
+      if (x >= 1) return 1
+      let t = x
+      for (let i = 0; i < 8; i++) {
+        const err = bx(t) - x
+        if (Math.abs(err) < 1e-5) return by(t)
+        const d = dx(t)
+        if (Math.abs(d) < 1e-6) break
+        t -= err / d
+      }
+      let lo = 0
+      let hi = 1
+      t = x
+      for (let i = 0; i < 30; i++) {
+        const v = bx(t)
+        if (Math.abs(v - x) < 1e-5) break
+        if (v < x) lo = t; else hi = t
+        t = (lo + hi) / 2
+      }
+      return by(t)
+    }
+  }
 
   function buildMenu (root, items, { sub = false } = {}) {
     root.replaceChildren()
@@ -1402,26 +1446,48 @@
 
   const itemsOf = (root) => [...root.querySelectorAll('.menu-item')]
 
-  // Grow from the corner nearest the trigger: 0.96 → 1 and fading in.
-  function grow (root, origin) {
+  // Grow from the corner nearest the trigger: 0.96 → 1 and fading in. A
+  // frame that a close has overtaken (seq) paints nothing.
+  function grow (root, origin, seq = menuSeq) {
     root.style.transformOrigin = origin
+    const live = () => seq === menuSeq
     if (reducedMotion() || !Motion) {
       root.style.opacity = '0'
-      return tween(FADE_MS, (t) => { root.style.opacity = t >= 1 ? '' : String(t) })
+      return tween(FADE_MS, (t) => { if (live()) root.style.opacity = t >= 1 ? '' : String(t) })
     }
     root.style.opacity = '0'
     root.style.transform = 'scale(0.96)'
     return tween(MENU_MS, (t) => {
-      const e = 1 - Math.pow(1 - t, 3)
-      root.style.opacity = t >= 1 ? '' : String(e)
+      if (!live()) return
+      const e = menuIn(t)
+      root.style.opacity = t >= 1 ? '' : String(Math.min(1, e))
       root.style.transform = t >= 1 ? '' : `scale(${(0.96 + 0.04 * e).toFixed(4)})`
     })
   }
 
+  // Out: the menu leaves the hit area and the accessibility tree at once
+  // (inert), then fades, 1 → 0.98 and to nothing, before it is hidden.
+  function shrink (root, seq) {
+    root.inert = true
+    const reduce = reducedMotion() || !Motion
+    const from = Number(root.style.opacity === '' ? 1 : root.style.opacity)
+    return tween(reduce ? Math.round(MENU_OUT_MS * 0.8) : MENU_OUT_MS, (t) => {
+      if (seq !== menuSeq) return
+      const e = menuOut(t)
+      root.style.opacity = String(from * (1 - e))
+      if (!reduce) root.style.transform = `scale(${(1 - 0.02 * e).toFixed(4)})`
+    })
+  }
+
+  // The island's window stops at 440px (island-window.js MAX_HEIGHT): a
+  // menu that would hang past it below the "+" is clipped. Then it opens
+  // upward, over the thread, as it does on the bottom edge.
+  const WINDOW_MAX = 440
   function placeMenu () {
     const ir = island.getBoundingClientRect()
     const tr = trigger.getBoundingClientRect()
-    const up = island.dataset.edge === 'bottom'
+    const below = tr.bottom + 6 + menuEl.offsetHeight + 8
+    const up = island.dataset.edge === 'bottom' || below > WINDOW_MAX
     menuEl.style.left = `${Math.round(tr.left - ir.left)}px`
     if (up) {
       menuEl.style.top = ''
@@ -1434,31 +1500,46 @@
   }
 
   function openMenu ({ focusFirst = true } = {}) {
-    if (!menuEl.hidden || !layout.composing) return
+    // Open, and not on its way out: nothing to do.
+    if ((!menuEl.hidden && !menuEl.inert) || !layout.composing) return
+    const seq = ++menuSeq
     buildMenu(menuEl, MENU)
+    menuEl.inert = false
     menuEl.hidden = false
     trigger.setAttribute('aria-expanded', 'true')
-    grow(menuEl, placeMenu())
+    typed = ''
+    grow(menuEl, placeMenu(), seq)
     if (focusFirst) itemsOf(menuEl)[0]?.focus()
     reportHeight()
   }
 
   function closeSub () {
     if (!subEl) return
-    subEl.remove()
+    // The submenu fades out on its own and is then removed; it is out of
+    // the hit area and the accessibility tree from the first frame.
+    const gone = subEl
     subEl = null
+    gone.inert = true
+    shrink(gone, menuSeq).then(() => gone.remove())
     for (const b of itemsOf(menuEl)) if (b.hasAttribute('aria-expanded')) b.setAttribute('aria-expanded', 'false')
   }
 
   function closeMenu ({ refocus = true } = {}) {
-    if (menuEl.hidden) return
+    if (menuEl.hidden || menuEl.inert) return
+    const seq = ++menuSeq
     closeSub()
-    menuEl.hidden = true
-    menuEl.style.transform = ''
-    menuEl.style.opacity = ''
+    menuEl.inert = true
     trigger.setAttribute('aria-expanded', 'false')
     if (refocus) trigger.focus()
-    reportHeight()
+    reportHitRects()
+    shrink(menuEl, seq).then(() => {
+      if (seq !== menuSeq) return
+      menuEl.hidden = true
+      menuEl.inert = false
+      menuEl.style.transform = ''
+      menuEl.style.opacity = ''
+      reportHeight()
+    })
   }
 
   function openSub (owner, items) {
@@ -1475,8 +1556,10 @@
     const or = owner.getBoundingClientRect()
     const mr = menuEl.getBoundingClientRect()
     subEl.style.left = `${Math.round(mr.right - ir.left - 4)}px`
-    subEl.style.top = `${Math.round(or.top - ir.top - 7)}px`
-    grow(subEl, up ? 'bottom left' : 'top left')
+    // Level with its row, kept inside the window's 440px.
+    const top = Math.min(or.top - 7, WINDOW_MAX - 8 - subEl.offsetHeight)
+    subEl.style.top = `${Math.round(Math.max(0, top) - ir.top)}px`
+    grow(subEl, up ? 'bottom left' : 'top left', menuSeq)
     itemsOf(subEl)[0]?.focus()
     reportHeight()
   }
@@ -1495,7 +1578,7 @@
 
   trigger.addEventListener('click', (event) => {
     event.preventDefault()
-    if (menuEl.hidden) openMenu({ focusFirst: event.detail === 0 })
+    if (menuEl.hidden || menuEl.inert) openMenu({ focusFirst: event.detail === 0 })
     else closeMenu()
   })
   trigger.addEventListener('keydown', (event) => {
@@ -1530,14 +1613,26 @@
     if (event.key === 'Tab') return closeMenu({ refocus: false })
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); return items[i]?.click() }
     if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      const hit = items.find((b) => b.dataset.key === event.key.toUpperCase())
-      if (hit) { event.preventDefault(); hit.focus(); hit.click() }
+      const now = performance.now()
+      const fresh = now - typedAt > 600
+      typedAt = now
+      // A row's own letter (shown on it) picks it — on a first key only, so
+      // a word being typed ahead never fires one by accident.
+      const hit = fresh && event.key !== ' ' ? items.find((b) => b.dataset.key === event.key.toUpperCase()) : null
+      if (hit) { event.preventDefault(); typed = ''; hit.focus(); return hit.click() }
+      // Otherwise type-ahead: move to the next row whose label starts with
+      // what has been typed.
+      typed = (fresh ? '' : typed) + event.key.toLowerCase()
+      const label = (b) => (b.querySelector('.menu-label')?.textContent || '').toLowerCase()
+      const order = [...items.slice(i + 1), ...items.slice(0, i + 1)]
+      const next = order.find((b) => label(b).startsWith(typed)) || (typed.length > 1 ? null : order.find((b) => label(b).startsWith(event.key.toLowerCase())))
+      if (next) { event.preventDefault(); next.focus() }
     }
   }
   island.addEventListener('keydown', onMenuKey, true)
   // A click anywhere else closes it.
   document.addEventListener('pointerdown', (event) => {
-    if (menuEl.hidden || event.target.closest('.menu') || trigger.contains(event.target)) return
+    if (menuEl.hidden || menuEl.inert || event.target.closest('.menu:not([inert])') || trigger.contains(event.target)) return
     closeMenu({ refocus: false })
   })
 

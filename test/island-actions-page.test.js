@@ -1,6 +1,7 @@
 // The island page's actions menu, chips and recording pill, in Playwright on
-// a paused fake clock: the "+" opens a role=menu that grows out of it (160ms,
-// 0.96 → 1, fading in, from its corner); 32px rows, radius 12, 6px padding,
+// a paused fake clock: the "+" opens a role=menu that grows out of it (180ms
+// on cubic-bezier(0.16, 1, 0.3, 1), 0.96 → 1, fading in, from its corner) and
+// goes over 120ms, out of the hit area and the accessibility tree at once; 32px rows, radius 12, 6px padding,
 // 16px icons, the row's key on the right; arrows, → into Screenshot's
 // submenu, ← and Esc back, Enter and the letters pick, a click away closes;
 // the chips' buttons; the recording pill's timer and its click; reduced
@@ -76,7 +77,7 @@ const box = (page, sel) => page.locator(sel).first().boundingBox()
 const cs = (page, sel, prop) => page.locator(sel).first().evaluate((el, prop) => getComputedStyle(el)[prop], prop)
 const focused = (page) => page.evaluate(() => document.activeElement?.dataset.action || document.activeElement?.dataset.role || null)
 
-pageTest('the "+" opens a menu that grows out of it: 160ms, 0.96 → 1 and fading in, from its corner', async (page) => {
+pageTest('the "+" opens a menu that grows out of it: 180ms, 0.96 → 1 and fading in, from its corner', async (page) => {
   await page.click('[data-role="compose-actions"]')
   const menu = page.locator('#island-menu')
   assert.equal(await menu.getAttribute('role'), 'menu')
@@ -87,8 +88,8 @@ pageTest('the "+" opens a menu that grows out of it: 160ms, 0.96 → 1 and fadin
   const mid = await menu.evaluate((n) => [Number(n.style.opacity), n.style.transform])
   assert.ok(mid[0] > 0.3 && mid[0] < 1, `fading in (${mid[0]})`)
   assert.match(mid[1], /^scale\(0\.9[6-9]\d*\)$/)
-  await page.clock.runFor(100)
-  assert.deepEqual(await menu.evaluate((n) => [n.style.opacity, n.style.transform]), ['', ''], 'done by 160ms')
+  await page.clock.runFor(110)
+  assert.deepEqual(await menu.evaluate((n) => [n.style.opacity, n.style.transform]), ['', ''], 'done by 180ms')
   // Below the "+", from its left edge.
   const plus = await box(page, '[data-role="compose-actions"]')
   const m = await box(page, '#island-menu')
@@ -121,23 +122,27 @@ pageTest('keys: arrows move, → opens Screenshot, Enter picks; ← and Esc go b
   assert.equal(await page.locator('#island-menu .menu-item').first().getAttribute('aria-expanded'), 'true')
   await page.keyboard.press('ArrowLeft')
   assert.equal(await focused(page), 'screenshot', 'back to the parent row')
+  await page.clock.runFor(200)
   assert.equal(await page.locator('.menu.is-sub').count(), 0)
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   assert.deepEqual(await calls(page, 'action'), [['action', 'screenshot-window']])
+  await page.clock.runFor(200)
   assert.equal(await page.locator('#island-menu').isHidden(), true)
   // Letters.
   await page.focus('[data-role="compose-actions"]')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('v')
   assert.deepEqual((await calls(page, 'action')).at(-1), ['action', 'voice'])
+  await page.clock.runFor(200)
   // Esc closes and gives the "+" its focus back (and does not close the island).
   await page.focus('[data-role="compose-actions"]')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Escape')
-  assert.equal(await page.locator('#island-menu').isHidden(), true)
   assert.equal(await focused(page), 'compose-actions')
+  await page.clock.runFor(200)
+  assert.equal(await page.locator('#island-menu').isHidden(), true)
   assert.deepEqual(await calls(page, 'collapse'), [])
 })
 
@@ -150,8 +155,11 @@ pageTest('a click picks; a click away closes; the open menu is part of the hit a
   await page.clock.runFor(200)
   await page.click('.menu.is-sub [data-action="screenshot-area"]')
   assert.deepEqual(await calls(page, 'action'), [['action', 'screenshot-area']])
+  await page.clock.runFor(200)
   await page.click('[data-role="compose-actions"]')
+  await page.clock.runFor(200)
   await page.mouse.click(500, 500)
+  await page.clock.runFor(200)
   assert.equal(await page.locator('#island-menu').isHidden(), true)
 })
 
@@ -214,3 +222,65 @@ pageTest('reduced motion: the menu just fades in', async (page) => {
   await page.clock.runFor(200)
   assert.equal(await page.locator('#island-menu').evaluate((n) => n.style.opacity), '')
 }, { reducedMotion: 'reduce' })
+
+pageTest('closing: 120ms ease-in, out of the hit area and the accessibility tree from the first frame; a reopen mid-fade wins', async (page) => {
+  await page.focus('[data-role="compose-actions"]')
+  await page.keyboard.press('ArrowDown')
+  await page.clock.runFor(200)
+  await page.keyboard.press('Escape')
+  const menu = page.locator('#island-menu')
+  assert.equal(await menu.evaluate((n) => n.inert), true, 'inert at once')
+  assert.equal(await menu.isHidden(), false, 'still fading')
+  await page.clock.runFor(16)
+  const rects = (await calls(page, 'reportHitRects')).at(-1)[1]
+  assert.equal(rects.length, 1, 'only the island takes the mouse')
+  await page.clock.runFor(60)
+  const mid = await menu.evaluate((n) => Number(n.style.opacity))
+  assert.ok(mid > 0 && mid < 1, `fading out (${mid})`)
+  await page.clock.runFor(80)
+  assert.equal(await menu.isHidden(), true)
+  assert.equal(await menu.evaluate((n) => n.inert), false, 'ready for the next open')
+  // Reopened while fading: the open one stays.
+  await page.keyboard.press('ArrowDown')
+  await page.clock.runFor(200)
+  await page.keyboard.press('Escape')
+  await page.clock.runFor(40)
+  await page.keyboard.press('ArrowDown')
+  await page.clock.runFor(300)
+  assert.equal(await menu.isHidden(), false)
+  assert.equal(await menu.evaluate((n) => n.inert), false)
+  assert.equal(await page.locator('[data-role="compose-actions"]').getAttribute('aria-expanded'), 'true')
+})
+
+pageTest('type-ahead: letters typed together move to the row they begin; Home and End; Tab closes', async (page) => {
+  await page.focus('[data-role="compose-actions"]')
+  await page.keyboard.press('ArrowUp')
+  assert.equal(await focused(page), 'screenshot', 'ArrowUp opens on the first row too')
+  await page.keyboard.press('End')
+  assert.equal(await focused(page), 'open-app')
+  await page.keyboard.press('Home')
+  assert.equal(await focused(page), 'screenshot')
+  // 'a' is no row's own key: it moves to the row that begins with it.
+  await page.clock.runFor(700)
+  await page.keyboard.type('at')
+  assert.equal(await focused(page), 'attach', '"at" reaches Attach file')
+  assert.deepEqual(await calls(page, 'action'), [], 'moving never picks')
+  await page.keyboard.press('Tab')
+  await page.clock.runFor(200)
+  assert.equal(await page.locator('#island-menu').isHidden(), true)
+})
+
+pageTest('a tall thread: the menu opens upward over it instead of hanging past the window\'s 440px', async (page) => {
+  const history = Array.from({ length: 14 }, (_, i) => ({ id: String(i + 1), role: i % 2 ? 'assistant' : 'user', body: `Message ${i + 1} — a line long enough to wrap once in the island's thread.` }))
+  await page.evaluate((c) => window.__cma.composer(c), { ...COMPOSER, history })
+  await page.clock.runFor(600)
+  await page.focus('[data-role="compose-actions"]')
+  await page.keyboard.press('ArrowDown')
+  await page.clock.runFor(250)
+  const plus = await box(page, '[data-role="compose-actions"]')
+  const m = await box(page, '#island-menu')
+  assert.ok(plus.y + plus.height + 6 + m.height + 8 > 440, 'below would not fit')
+  assert.ok(m.y + m.height <= plus.y, 'above the "+"')
+  assert.ok(m.y >= 0)
+  assert.equal(await page.locator('#island-menu').evaluate((n) => n.style.transformOrigin), 'left bottom')
+})
