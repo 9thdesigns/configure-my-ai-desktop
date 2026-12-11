@@ -43,7 +43,16 @@ test('main keeps the notice, its buttons and hrefs; a page sees words, ids and l
   assert.ok(!JSON.stringify(page).match(/cred-|dev-9|credentials/), 'no ids or hrefs reach a page')
   // A repeat: the primary alone, on one line.
   assert.deepEqual(P.rendererProviderNotice('m2', { ...n, compact: true }).actions, [{ id: 'sign_in', label: 'Sign in again', primary: true }])
-  // The older one-line notice still works.
+  // C1 keeps a machine's expired login on the older kind, with the new
+  // fields beside the legacy ones: it is the card, and sign-in still has
+  // its device.
+  const legacyKind = chat.validNotice({ ...NOTICE, kind: 'runtime_login_expired', action: { label: 'Sign in again' }, actions: [...NOTICE.actions, { id: 'switch_back', label: 'Switch back to Claude' }] })
+  assert.equal(legacyKind.kind, 'provider_failure')
+  assert.equal(legacyKind.device_id, 'dev-9')
+  assert.ok(legacyKind.actions.some((a) => a.id === 'switch_back'))
+  // A provider_failure without a known code is nothing; the older one-line
+  // notice (no code) still works.
+  assert.equal(chat.validNotice({ ...NOTICE, code: undefined }), null)
   assert.equal(chat.validNotice({ kind: 'runtime_login_expired', device_id: '42', text: 'Your Claude login expired', action: { label: 'Sign in again' } }).action.label, 'Sign in again')
 })
 

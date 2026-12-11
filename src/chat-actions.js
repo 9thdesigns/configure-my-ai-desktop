@@ -166,7 +166,8 @@
     copy.setAttribute('aria-live', 'polite')
     const text = doc.createElement('span')
     text.className = 'notice-text'
-    text.textContent = notice.compact && notice.note ? `${notice.text} ${notice.note}` : notice.text
+    // A repeat (compact) is the server's one line, note included.
+    text.textContent = notice.text
     copy.append(text)
     if (notice.note && !notice.compact) {
       const note = doc.createElement('span')

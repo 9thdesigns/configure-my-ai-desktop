@@ -193,7 +193,9 @@ const NOTICE_KINDS = Object.freeze(['runtime_login_expired'])
 function validNotice (input) {
   // The recovery card (batch 2108 C1): another provider answered, with the
   // buttons that apply (provider-notice.js).
-  if (input && typeof input === 'object' && input.kind === providerNotice.KIND) return providerNotice.validProviderNotice(input)
+  // Told by its code and actions, whatever the kind (provider-notice.js).
+  if (providerNotice.isRecovery(input)) return providerNotice.validProviderNotice(input)
+  if (input && typeof input === 'object' && input.kind === providerNotice.KIND) return null
   if (!input || typeof input !== 'object' || !NOTICE_KINDS.includes(input.kind)) return null
   const deviceId = validId(input.device_id)
   const text = cleanText(input.text, 300)

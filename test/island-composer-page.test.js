@@ -682,7 +682,7 @@ pageTest('interrupted work in the Manager\'s thread: a row with Resume above the
 pageTest('the recovery card: the line, the note and the buttons that apply; a click disables them, a refusal shows in the row', async (page) => {
   const notice = { id: '2', kind: 'provider_failure', code: 'login_expired', text: 'Your Claude login on claude-9th-local expired.', note: 'Configure My AI answered this one.', compact: false,
     actions: [{ id: 'sign_in', label: 'Sign in again', primary: true }, { id: 'use_cma', label: 'Use Configure My AI', primary: false }] }
-  const compact = { ...notice, id: '3', compact: true, text: 'Still signed out on claude-9th-local.', note: 'Configure My AI answered.', actions: [notice.actions[0]] }
+  const compact = { ...notice, id: '3', compact: true, text: 'Still signed out of Claude. Configure My AI answered.', note: null, actions: [notice.actions[0]] }
   await open(page, { ...COMPOSER, history: [{ id: '1', role: 'user', body: 'hi' }, { id: '2', role: 'assistant', body: 'Hello! How can I help?', notice }, { id: '3', role: 'assistant', body: 'Sure.', notice: compact }] })
   await page.clock.runFor(600)
   const card = page.locator('.compose-line.is-theirs').nth(0).locator('.msg-notice.is-recovery')

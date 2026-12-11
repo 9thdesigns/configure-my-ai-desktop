@@ -27,7 +27,7 @@ const { APP_URL, isAppUrl } = require('./url-policy')
 
 const KIND = 'provider_failure'
 const CODES = Object.freeze(['login_expired', 'key_invalid', 'key_missing', 'rate_limited', 'outage', 'out_of_funds', 'machine_asleep', 'model_unavailable'])
-const ACTIONS = Object.freeze(['sign_in', 'fix_key', 'fix_funds', 'switch', 'use_cma', 'retry', 'wake', 'manage'])
+const ACTIONS = Object.freeze(['sign_in', 'fix_key', 'fix_funds', 'wake', 'switch', 'use_cma', 'retry', 'manage', 'switch_back'])
 // The ones that open a page rather than ask the server.
 const OPENS = Object.freeze(['fix_key', 'fix_funds', 'manage'])
 const MAX_BUTTONS = 3
@@ -86,8 +86,14 @@ function validActions (list) {
   return [...out.filter((a) => a.primary), ...out.filter((a) => !a.primary)]
 }
 
+// A recovery notice is told by its `code` and `actions` (web C1): kind
+// provider_failure, or — for a machine's expired login — the older kind
+// runtime_login_expired, which keeps its legacy fields beside the new ones
+// so shipped builds still draw their one line.
+const isRecovery = (input) => Boolean(input && typeof input === 'object' && (input.kind === KIND || input.kind === 'runtime_login_expired') && CODES.includes(input.code) && Array.isArray(input.actions))
+
 function validProviderNotice (input) {
-  if (!input || typeof input !== 'object' || input.kind !== KIND) return null
+  if (!isRecovery(input)) return null
   const code = CODES.includes(input.code) ? input.code : null
   const text = words(input.text, 300)
   if (!code || !text) return null
@@ -117,7 +123,9 @@ function validProviderNotice (input) {
 }
 
 // What a page may see: the words, and each button's id, label and whether
-// it is the primary one. A compact card (a repeat) keeps its primary only.
+// it is the primary one. A compact card (a repeat) is the server's one line
+// ("Still signed out of Claude. Configure My AI answered.") and its primary
+// button only.
 function rendererProviderNotice (messageId, notice) {
   const actions = notice.compact ? notice.actions.filter((a) => a.primary).slice(0, 1) : notice.actions.slice(0, MAX_BUTTONS)
   return {
@@ -187,4 +195,4 @@ const providerActionsPath = (messageId) => {
   return id ? `/desktop/widget/messages/${encodeURIComponent(id)}/provider_actions` : null
 }
 
-module.exports = { KIND, CODES, ACTIONS, MAX_BUTTONS, validProviderNotice, rendererProviderNotice, createNoticeActions, providerActionsPath, validHref, words }
+module.exports = { KIND, CODES, ACTIONS, MAX_BUTTONS, isRecovery, validProviderNotice, rendererProviderNotice, createNoticeActions, providerActionsPath, validHref, words }
