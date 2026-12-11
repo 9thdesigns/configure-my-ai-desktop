@@ -81,6 +81,10 @@ test('main runs each action with what it validated: the shell sign-in, a page, o
   assert.deepEqual(switched, { ok: true, conversation: { bot_id: 'manager' } })
   assert.deepEqual(await perform({ botId: 'manager', messageId: 'm1', notice: n, actionId: 'retry' }), { ok: false, error: 'Claude is still not answering.' })
   assert.deepEqual(await perform({ botId: 'manager', messageId: 'm1', notice: n, actionId: 'manage' }), { ok: true, opened: true })
+  // C2's answer: the updated notice and the thread's provider, no messages:
+  // ok, with no conversation, so the window refetches it.
+  const c2 = P.createNoticeActions({ providerAction: async () => ({ status: 200, json: { notice: { kind: 'provider_failure' }, conversation: { credential_id: 'cma', name: 'Configure My AI' } } }), conversationFrom: () => ({ bot_id: 'wrong' }) })
+  assert.deepEqual(await c2({ botId: 'manager', messageId: 'm1', notice: n, actionId: 'use_cma' }), { ok: true })
   assert.equal((await perform({ botId: 'manager', messageId: 'm1', notice: n, actionId: 'wake' })).ok, false, 'not offered on this card')
   assert.deepEqual(log, [
     ['signIn', 'dev-9', 'claude_code', '9th'],

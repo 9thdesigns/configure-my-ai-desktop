@@ -182,7 +182,11 @@ function createNoticeActions ({ runtimeSignIn = async () => null, providerAction
         const href = validHref(json.open_url, 'sign_in')
         if (href && href.app) openInApp(href.url)
       }
-      const conversation = json.bot_id ? conversationFrom(json, botId) : json.conversation ? conversationFrom(json.conversation, botId) : null
+      // C2 answers { notice, conversation: { credential_id, name }, open_url? }:
+      // `conversation` there is the thread's provider, not its messages, so
+      // the caller refetches the conversation (which carries the updated
+      // notice). Only a whole conversation at the top level is taken as one.
+      const conversation = json.bot_id ? conversationFrom(json, botId) : null
       return { ok: true, ...(conversation ? { conversation } : {}) }
     } finally {
       running.delete(key)
