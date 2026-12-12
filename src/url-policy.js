@@ -53,6 +53,23 @@ function isAppUrl (value) {
   return url.hostname === APP_HOST || url.hostname.endsWith(`.${APP_HOST}`)
 }
 
+// Paths on the app host that are files, not pages: an image, a download, a
+// raw document. Those keep their own window so the app is not replaced by a
+// PNG or a PDF.
+const APP_FILE_PATH = /^\/(?:rails\/active_storage|attachment-views)\/|\/(?:raw|download|download_file)\/?$/i
+
+// A link or window.open from the page that should simply navigate the main
+// window (t699u): an app page asked for as a tab (target=_blank, or
+// window.open with no window features). A sized popup the page asked for on
+// purpose (window.open with features: the chat popout) keeps its window, and
+// so does a file.
+function opensInAppWindow (value, disposition) {
+  if (!isAppUrl(value)) return false
+  if (disposition === 'new-window') return false
+  const url = parseUrl(value)
+  return !APP_FILE_PATH.test(url.pathname)
+}
+
 // A few AUTH_HOSTS are also ordinary destinations, not just OAuth waypoints —
 // GitHub most of all: the app surfaces repo, PR and release links, and those
 // need the user's BROWSER session (where they are signed in to GitHub), not
@@ -89,4 +106,4 @@ function isAppAssetUrl (value) {
   return isAppUrl(value) || ASSET_HOSTS.has(url.hostname)
 }
 
-module.exports = { APP_HOST, APP_URL, START_URL, AUTH_HOSTS, AUTH_PATH_ONLY_HOSTS, ASSET_HOSTS, parseUrl, isAppUrl, isAuthUrl, isAppAssetUrl, isGithubAuthPath }
+module.exports = { APP_HOST, APP_URL, START_URL, AUTH_HOSTS, AUTH_PATH_ONLY_HOSTS, ASSET_HOSTS, parseUrl, isAppUrl, isAuthUrl, isAppAssetUrl, isGithubAuthPath, opensInAppWindow }
