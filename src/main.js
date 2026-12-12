@@ -21,7 +21,7 @@ const { installMenu } = require('./menu')
 const windowState = require('./window-state')
 const updater = require('./updater')
 
-const { APP_HOST, APP_URL, START_URL, parseUrl, isAppUrl, isAuthUrl } = require('./url-policy')
+const { APP_HOST, APP_URL, START_URL, parseUrl, isAppUrl, isAuthUrl, opensInAppWindow } = require('./url-policy')
 const { webRefreshClearOptions, senderAllowed } = require('./web-refresh')
 const { defaultColors, colorsFromPage, overlayOptions, hasVibrancy, vibrancyOptions } = require('./window-chrome')
 const { createAppBadge } = require('./badge')
@@ -124,8 +124,26 @@ function tagUserAgent () {
   app.userAgentFallback = `${app.userAgentFallback} ConfigureMyAI-Desktop/${app.getVersion()}`
 }
 
+// A page of the app asked for as a new tab goes to the app's own window —
+// the main one when it is open (an OAuth popup or a chat popout hands the
+// visit back to it), else the window that asked — never a second window and
+// never the OS browser (t699u).
+function openInAppWindow (contents, url) {
+  const main = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+  const win = main || BrowserWindow.fromWebContents(contents)
+  if (!win || win.isDestroyed()) return
+  win.webContents.loadURL(url)
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
 function applyNavigationPolicy (contents) {
-  contents.setWindowOpenHandler(({ url }) => {
+  contents.setWindowOpenHandler(({ url, disposition }) => {
+    if (opensInAppWindow(url, disposition)) {
+      openInAppWindow(contents, url)
+      return { action: 'deny' }
+    }
     if (isAppUrl(url)) return { action: 'allow' }
     if (isAuthUrl(url)) {
       // OAuth popups get a plain, menu-less window sized like the ones the
