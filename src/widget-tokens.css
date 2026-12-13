@@ -114,19 +114,37 @@
   --dur-thinking: 1.8s;        /* the working glow's breath */
   --dur-pulse: 1s;             /* the recording dot */
   --dur-rim-pulse: 1.8s;       /* the rim light breathing while a bot works */
-  --dur-working-beat: 650ms;   /* a working face's rock-and-hop (cfa-avatar's working) */
+  --dur-working-beat: 1.8s;    /* a working picture's swell, in step with the ring */
 }
 
 /* A bot at work, the same in the dock and the island: a face without CFA
-   states (a picture, initials) rocks ±4° and hops on the CFA face's own
-   working beat, with the blue ring breathing round it. CFA faces do this
-   themselves, from the server's `working` state. */
+   states (a picture, initials) swells calmly (up 1.5px, to 1.05) in step
+   with the blue ring breathing round it, like the web's working picture
+   (.cfa-avatar--photo) and not the old 4deg rock, which read as a glitch
+   on a photo. CFA faces work themselves, from the server's working state. */
 @keyframes working-rock {
-  0%, 100% { transform: rotate(0deg) translateY(0); }
-  25% { transform: rotate(-4deg) translateY(-1.5px); }
-  50% { transform: rotate(0deg) translateY(0); }
-  75% { transform: rotate(4deg) translateY(-1.5px); }
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-1.5px) scale(1.05); }
 }
+
+/* An uploaded picture is never the one still thing beside moving faces:
+   it breathes as one piece (scale and a hair of lift, transform only) on
+   the CFA face's own 8.4s lap and curve, each on its own phase
+   (--avatar-phase, avatar-render.js). Paused while hidden or off screen;
+   still with reduced motion. */
+.avatar[data-mode="image"] img {
+  transform-origin: 50% 60%;
+  animation: avatar-photo-breathe 8.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: var(--avatar-phase, 0s);
+  will-change: transform;
+}
+@keyframes avatar-photo-breathe {
+  0%, 50%, 100% { transform: translateY(0) scale(1); }
+  25%, 75% { transform: translateY(-1%) scale(1.03); }
+}
+:root[data-cfa-paused] .avatar[data-mode="image"] img,
+.avatar[data-mode="image"][data-offscreen] img { animation-play-state: paused; }
+:root[data-motion="reduce"] .avatar[data-mode="image"] img { animation: none; }
 @keyframes working-ring {
   0%, 100% { box-shadow: 0 0 0 0 rgba(47, 111, 235, 0); }
   50% { box-shadow: 0 0 0 3px rgba(47, 111, 235, 0.45); }
