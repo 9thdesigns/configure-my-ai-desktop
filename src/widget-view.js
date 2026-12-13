@@ -1326,11 +1326,14 @@
     const files = Array.isArray(item.attachments) && item.attachments.length ? item.attachments : null
     // A bot's action tags (<open_chat … />) never show, even from an older
     // server (chat-directives.js; main takes them out first too).
-    const body = item.role !== 'user' && directives ? directives.strip(item.body) : item.body
+    const stripped = item.role !== 'user' && directives ? directives.strip(item.body) : item.body
+    // CMAD-133: [n] → a citation chip for the source it cited (#2303).
+    const body = item.role === 'assistant' && md && md.citeLinks ? md.citeLinks(stripped, item.sources) : stripped
+    const reply = item.role === 'assistant' && (item.results || (Array.isArray(item.sources) && item.sources.length)) ? { sources: item.sources, results: item.results } : null
     const actions = item.role === 'assistant' && Array.isArray(item.actions) && item.actions.length ? item.actions : null
     const memo = item.role === 'assistant' && memoApi && item.voice_memo ? item.voice_memo : null
     const ready = memo && memo.state === 'ready'
-    const shape = item.role !== 'system' && !item.screenshot && !files && !actions && !memo ? format.bubbleShape(body) : null
+    const shape = item.role !== 'system' && !item.screenshot && !files && !actions && !memo && !reply ? format.bubbleShape(body) : null
     const rich = Boolean(item.role !== 'user' && !ready && md && md.hasMarkdown(body))
     setClass(row, ['message', `is-${item.role}`, item.groupStart && 'is-group-start', item.groupEnd && 'is-group-end', item.local && `is-${item.local}`, item.screenshot && 'has-screenshot', shape && `is-${shape}`, rich && 'is-md', files && 'has-attachments', actions && 'has-actions', ready && 'has-voice-memo'].filter(Boolean).join(' '))
     // Ready: the audio bubble in place of the words (the transcript is in
@@ -1341,7 +1344,7 @@
       bodySig.set(row, sig)
       return row.replaceChildren(memoBubble(item.key, memo))
     }
-    paintBody(row, body, files, rich, actions, memo, item.role === 'assistant' ? item.notice : null)
+    paintBody(row, body, files, rich, actions, memo, item.role === 'assistant' ? item.notice : null, reply)
   }
 
   // A bubble's words and attachments. A reply with markdown is drawn by
@@ -1354,18 +1357,19 @@
   // the recovery card): its actions go to main by message and action id.
   const noticeAction = (id, actionId) => (typeof api.noticeAction === 'function' ? api.noticeAction(layout.botId, id, actionId) : null)
 
-  function paintBody (row, body, files, rich, actions = null, memo = null, notice = null) {
+  function paintBody (row, body, files, rich, actions = null, memo = null, notice = null, reply = null) {
     const note = notice && cardsApi && typeof notice.text === 'string' ? notice : null
-    const sig = `${rich ? 1 : 0}\u0000${body}\u0000${files ? JSON.stringify(files.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${actions ? JSON.stringify(actions) : ''}\u0000${memo ? `${memo.state}:${memo.reason}` : ''}\u0000${note ? JSON.stringify(note) : ''}`
+    const sig = `${rich ? 1 : 0}\u0000${body}\u0000${files ? JSON.stringify(files.map((a) => [a.url, a.preview && a.preview.length, a.name])) : ''}\u0000${actions ? JSON.stringify(actions) : ''}\u0000${memo ? `${memo.state}:${memo.reason}` : ''}\u0000${note ? JSON.stringify(note) : ''}\u0000${reply ? JSON.stringify(reply) : ''}`
     if (bodySig.get(row) === sig) return
     bodySig.set(row, sig)
-    if (!rich && !files && !actions && !memo && !note) return setRowText(row, body)
+    if (!rich && !files && !actions && !memo && !note && !reply) return setRowText(row, body)
+    const replyNodes = reply && md && md.replyCards ? md.replyCards(reply, document, mdOptions) : null
     const cards = files && att ? att.attachmentNodes(files, document, { onOpen: openAttachment }) : null
     const actionCards = actions && cardsApi ? cardsApi.actionNodes(actions, document, { onOpen: openAction }) : null
     const status = memo && memoApi ? memoApi.memoStatusNode(memo, document) : null
     const noticeRow = note ? cardsApi.noticeNode(note, document, { onAction: noticeAction }) : null
     const words = rich ? [md.render(body, document, mdOptions)] : body ? [document.createTextNode(body)] : []
-    row.replaceChildren(...words, ...(status ? [status] : []), ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []), ...(noticeRow ? [noticeRow] : []))
+    row.replaceChildren(...words, ...(replyNodes ? [replyNodes] : []), ...(status ? [status] : []), ...(cards ? [cards] : []), ...(actionCards ? [actionCards] : []), ...(noticeRow ? [noticeRow] : []))
   }
 
   // The working row over the typing bubble (Grok Bot's): the bot's face,
@@ -1566,7 +1570,8 @@
     // Waiting on something the widget can't answer itself (the manager's
     // runs, or a card without the ids): say what, and hand over to the app.
     if (!pending.actionable) {
-      const open = el('button', 'btn btn-primary', pending.kind === 'approval' ? 'Review in app' : 'Answer in app')
+      // CMAD-133: a form (present_form) is filled in the full chat — the seat never takes its values.
+      const open = el('button', 'btn btn-primary', pending.kind === 'approval' ? 'Review in app' : pending.kind === 'form' ? 'Fill in app' : 'Answer in app')
       open.type = 'button'
       open.addEventListener('click', () => api.openInApp(layout.botId))
       actions.append(open)
@@ -1600,7 +1605,11 @@
       const button = el('button', 'option')
       button.type = 'button'
       button.dataset.optionId = option.id
-      button.append(el('span', 'option-key', letter(index)), el('span', '', option.label))
+      // #2299: the option's one-line subtext under its label.
+      const text = el('span', 'option-text')
+      text.append(el('span', 'option-label', option.label))
+      if (option.detail) text.append(el('span', 'option-detail', option.detail))
+      button.append(el('span', 'option-key', letter(index)), text)
       button.addEventListener('click', () => toggleOption(option.id))
       options.append(button)
     })

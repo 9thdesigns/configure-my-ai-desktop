@@ -1134,7 +1134,7 @@
     const history = Array.isArray(cv.history) ? cv.history : []
     for (const m of history) {
       const mine = m.role === 'user'
-      nodes.push(messageLine(mine ? 'compose-line is-mine' : 'compose-line is-theirs', m.body, m.attachments, !mine, mine ? null : m.actions, mine ? null : m.notice, !mine && m.voice_memo ? { id: m.id, memo: m.voice_memo } : null))
+      nodes.push(messageLine(mine ? 'compose-line is-mine' : 'compose-line is-theirs', mine || !md || !md.citeLinks ? m.body : md.citeLinks(m.body, m.sources), m.attachments, !mine, mine ? null : m.actions, mine ? null : m.notice, !mine && m.voice_memo ? { id: m.id, memo: m.voice_memo } : null))
     }
     if (!cv.sent) {
       replyEl = null

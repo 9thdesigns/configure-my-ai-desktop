@@ -197,3 +197,43 @@ button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
 a[href], summary, select, label[for], [role="button"], [role="link"], [role="menuitem"],
 [role="option"], [role="tab"], [data-action], input[type="checkbox"], input[type="radio"], input[type="file"] { cursor: pointer; }
 button:disabled, [disabled], [aria-disabled="true"], [data-action][aria-disabled="true"] { cursor: default; }
+
+/* CMAD-133 — citation chips, result cards and sources under a reply
+   (configure-my-ai #2302 / #2303), as on the web and mobile. */
+.is-md .md-cite, .md-cite {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 1.35em; height: 1.35em; padding: 0 0.35em; margin: 0 1px;
+  border-radius: 999px; font-size: 0.72em; font-weight: 600; line-height: 1;
+  vertical-align: 0.15em; text-decoration: none; color: var(--md-link);
+  background: color-mix(in srgb, var(--md-link) 14%, transparent);
+}
+.is-md .md-cite:hover, .md-cite:hover { background: color-mix(in srgb, var(--md-link) 24%, transparent); }
+.reply-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+.reply-results { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.reply-results-title { font-size: 0.8em; font-weight: 600; opacity: 0.7; }
+.reply-result {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px;
+  border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  color: inherit; text-decoration: none; cursor: pointer;
+}
+.reply-result:hover { border-color: var(--md-link); }
+.reply-result-icon { flex: none; font-size: 1.1em; }
+.reply-result-body { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.reply-result-title, .reply-result-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-result-title { font-weight: 600; }
+.reply-result-sub { font-size: 0.82em; opacity: 0.7; }
+.reply-result-price { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.reply-sources { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.reply-sources::-webkit-scrollbar { display: none; }
+.reply-source {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 180px;
+  padding: 3px 8px 3px 4px; border-radius: 999px; font-size: 0.78em; color: inherit; text-decoration: none;
+  background: color-mix(in srgb, currentColor 8%, transparent); cursor: pointer;
+}
+.reply-source:hover { background: color-mix(in srgb, var(--md-link) 18%, transparent); }
+.reply-source-n {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px;
+  border-radius: 999px; font-weight: 700; font-size: 0.85em; color: var(--md-link);
+  background: color-mix(in srgb, var(--md-link) 16%, transparent);
+}
+.reply-source-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
