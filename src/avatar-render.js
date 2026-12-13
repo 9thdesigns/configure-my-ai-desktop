@@ -189,6 +189,73 @@
     face.setAttribute('data-cfa-blink', '')
     setTimeout(() => face.removeAttribute('data-cfa-blink'), 70)
   }
+  // Thinking and working, varied (the web's avatar_visibility_controller
+  // poses, in small): a shuffled repertoire that never repeats a pose back
+  // to back — pondering look-up, reading sweep, curious double glance,
+  // perk-and-nod, calm breath, a look over the shoulder / a full turn. Each
+  // step sets numbers the web stylesheet's THE POSES section transitions on
+  // a spring-like ease-out, so nothing snaps; leaving the state eases home.
+  const POSING = new Set(['thinking', 'working'])
+  const POSE_PROPS = { lean: '--cfa-idle-lean', lift: '--cfa-idle-lift', head: '--cfa-idle-turn', nod: '--cfa-idle-nod', scale: '--cfa-pose-scale', lookY: '--cfa-pose-look-y', glance: '--cfa-glance' }
+  const NEUTRAL = { lean: 0, lift: 0, head: 0, nod: 0, scale: 1, lookY: 0, glance: 0 }
+  const PERK = () => [
+    { set: { lift: 1, scale: 1.04 }, ms: 300, hold: 280 },
+    { set: { lift: 0, nod: 0.9, scale: 0.985 }, ms: 240, hold: 220 },
+    { set: { nod: 0, lift: 0.45, scale: 1.02 }, ms: 280, hold: 260 },
+    { set: { lift: 0, scale: 1 }, ms: 460, hold: 700 }
+  ]
+  const POSES = [
+    { name: 'ponder', w: { thinking: 26, working: 12 }, make: (d) => [{ set: { lean: 1.5 * d, lookY: -1, glance: -0.4 * d, lift: 0.35 }, ms: 760, hold: 2300 }] },
+    { name: 'scan', w: { thinking: 22, working: 22 }, make: (d) => [
+      { set: { scale: 1.035, lean: 0.35 * d, lookY: 0.5, glance: -1 }, ms: 520, hold: 500 },
+      { set: { glance: 1 }, ms: 700, hold: 520 },
+      { set: { glance: 0, lookY: 0, scale: 1, lean: 0 }, ms: 560, hold: 650 }] },
+    { name: 'peek', w: { thinking: 20, working: 14 }, make: (d) => [
+      { set: { glance: d, head: 0.5 * d }, ms: 340, hold: 560 },
+      { set: { glance: -0.9 * d, head: -0.4 * d }, ms: 560, hold: 640 },
+      { set: { glance: 0, head: 0 }, ms: 640, hold: 450 }] },
+    { name: 'perk', w: { thinking: 12, working: 30 }, make: PERK },
+    { name: 'breathe', w: { thinking: 14, working: 12 }, make: () => [{ set: {}, ms: 900, hold: 2200, blink: true }] },
+    { name: 'shoulder', w: { thinking: 8, working: 0 }, make: () => [{ set: {}, ms: 600, hold: 900, turn: 'half' }] },
+    { name: 'spin', w: { thinking: 0, working: 6 }, make: () => [{ set: {}, ms: 600, hold: 1000, turn: 'full' }] }
+  ]
+  const TURN_MS = { half: 600, full: 720 }
+  function stepPose (face, t, now, state) {
+    let first = false
+    if (!t.pose || t.pose.i >= t.pose.steps.length) {
+      const pool = POSES.filter((p) => p.w[state] > 0 && p.name !== t.lastPose)
+      let n = Math.random() * pool.reduce((sum, p) => sum + p.w[state], 0)
+      const pose = pool.find((p) => (n -= p.w[state]) < 0) || pool[0]
+      t.lastPose = pose.name
+      t.pose = { name: pose.name, steps: pose.make(Math.random() < 0.5 ? -1 : 1), i: 0 }
+      first = true
+    }
+    const step = t.pose.steps[t.pose.i++]
+    const target = first ? Object.assign({}, NEUTRAL, step.set) : step.set
+    clearTimeout(t.unpose)
+    face.setAttribute('data-cfa-pose', t.pose.name)
+    face.style.setProperty('--cfa-pose-ms', step.ms + 'ms')
+    for (const [key, value] of Object.entries(target)) face.style.setProperty(POSE_PROPS[key], value.toFixed(2))
+    if (step.blink) {
+      blink(face)
+      if (Math.random() < 0.35) setTimeout(() => blink(face), 230)
+    }
+    if (step.turn) {
+      t.dir = -(t.dir || 1)
+      face.style.setProperty('--cfa-turn-dir', String(t.dir))
+      face.setAttribute('data-cfa-turn', step.turn)
+      setTimeout(() => face.removeAttribute('data-cfa-turn'), TURN_MS[step.turn] + 30)
+    }
+    t.poseAt = now + step.hold * (state === 'working' ? 0.75 : 1) * rand(0.85, 1.2)
+  }
+  function endPose (face, t) {
+    t.pose = null
+    t.poseAt = 0
+    for (const name of Object.values(POSE_PROPS)) face.style.removeProperty(name)
+    clearTimeout(t.unpose)
+    t.unpose = setTimeout(() => { if (!POSING.has(face.getAttribute('data-cfa-state'))) face.removeAttribute('data-cfa-pose') }, 1000)
+  }
+
   let lifeTimer = null
   function startLife (win, doc) {
     if (lifeTimer) return
@@ -203,7 +270,13 @@
         if (!face) continue
         const state = face.getAttribute('data-cfa-state') || 'idle'
         let t = life.get(face)
-        if (!t) { t = { blink: now + rand(600, 3500), glance: now + rand(2500, 8000), back: 0 }; life.set(face, t) }
+        if (!t) { t = { blink: now + rand(600, 3500), glance: now + rand(2500, 8000), back: 0, state, poseAt: POSING.has(state) ? now + rand(150, 900) : 0 }; life.set(face, t) }
+        if (t.state !== state) {
+          t.state = state
+          if (POSING.has(state)) t.poseAt = now + 150
+          else if (t.pose) endPose(face, t)
+        }
+        if (POSING.has(state) && t.poseAt && now >= t.poseAt) stepPose(face, t, now, state)
         if (now >= t.blink) {
           if (!EYES_SHUT.has(state)) {
             blink(face)
@@ -211,6 +284,7 @@
           }
           t.blink = now + nextBlink()
         }
+        if (POSING.has(state)) continue
         if (t.back && now >= t.back) { face.style.setProperty('--cfa-glance', '0'); t.back = 0 }
         if (now >= t.glance) {
           if (state === 'idle') {
