@@ -1064,3 +1064,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 a[href], summary, select, label[for], [role="button"], [role="link"], [role="menuitem"],
 [role="option"], [role="tab"], [data-action], input[type="checkbox"], input[type="radio"], input[type="file"] { cursor: pointer; }
 button:disabled, [disabled], [aria-disabled="true"], [data-action][aria-disabled="true"] { cursor: default; }
+
+/* #2299: an option's one-line subtext under its label. */
+.option-text { display: flex; flex-direction: column; min-width: 0; text-align: left; }
+.option-detail { font-size: 0.85em; color: var(--muted); overflow-wrap: anywhere; }

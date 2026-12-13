@@ -260,7 +260,10 @@
         else if (n.t === 'br') parent.append(el('br'))
         else if (n.t === 'code') { const c = el('code', 'md-code'); c.textContent = n.v; parent.append(c) }
         else if (n.t === 'link') {
-          const a = el('a', 'md-link')
+          // A cited source ([n](url), citeLinks) is a small chip, as on the web (#2303).
+          const cite = n.c.length === 1 && n.c[0].t === 'text' && /^\d{1,3}$/.test(n.c[0].v)
+          const a = el('a', cite ? 'md-link md-cite' : 'md-link')
+          if (cite) a.setAttribute('aria-label', 'Source ' + n.c[0].v)
           a.setAttribute('href', n.href)
           a.setAttribute('title', n.href)
           a.setAttribute('rel', 'noopener noreferrer')
@@ -352,5 +355,85 @@
     return frag
   }
 
-  return { parse, inline, safeHref, spansText, tableText, hasMarkdown, render }
+  // --- Citations and result cards (configure-my-ai #2302 / #2303, CMAD-133) ---
+
+  const CITE = /\[\^?(\d{1,3})\](?![(\[:])/g
+
+  // [n] (or [^n] with no footnote of its own) for a source that exists →
+  // [n](url), outside code, so it draws as a citation chip (.md-cite).
+  // Links ([text][1], [1](url), [1]: url) and numbers past the list stay.
+  function citeLinks (text, sources) {
+    const list = Array.isArray(sources) ? sources.filter((s) => s && safeHref(String(s.url || ''))) : []
+    if (!text || !list.length || !String(text).includes('[')) return text
+    const footnotes = new Set(Array.from(String(text).matchAll(/^\[\^(\d{1,3})\]:/gm), (m) => m[1]))
+    return String(text).split(/(\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\x60\n]*\x60)/).map((part, i) => {
+      if (i % 2 === 1) return part
+      return part.replace(CITE, (whole, num, offset) => {
+        const before = offset > 0 ? part[offset - 1] : ''
+        if (before === ']' || before === '!' || before === '\\') return whole
+        const n = Number(num)
+        if (n < 1 || n > list.length) return whole
+        if (whole.startsWith('[^') && footnotes.has(num)) return whole
+        return '[' + n + '](' + list[n - 1].url + ')'
+      })
+    }).join('')
+  }
+
+  const domainOf = (url) => { const m = /^https?:\/\/(?:www\.)?([^/?#]+)/i.exec(String(url)); return m ? m[1] : String(url) }
+  const RESULT_ICON = { product: '🛍️', flight: '✈️', place: '📍', order: '📦' }
+
+  // Under a reply: its result cards (tappable rows, price on the right) and
+  // the numbered sources it cited. Only http(s) links; text only, never markup.
+  //   reply: { sources?: [{ title, url }], results?: { kind, title, items: [{ title, url, price, subtitle, meta }] } }
+  function replyCards (reply, doc, { onLink = null } = {}) {
+    if (!reply) return null
+    const el = (tag, className, text) => {
+      const node = doc.createElement(tag)
+      if (className) node.className = className
+      if (text != null) node.textContent = text
+      return node
+    }
+    const link = (className, href, label) => {
+      const a = el('a', className)
+      a.setAttribute('href', href)
+      a.setAttribute('rel', 'noopener noreferrer')
+      if (label) a.setAttribute('aria-label', label)
+      a.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); if (onLink) onLink(href) })
+      return a
+    }
+    const wrap = el('div', 'reply-cards')
+    const results = reply.results && Array.isArray(reply.results.items) ? reply.results : null
+    if (results) {
+      const box = el('div', 'reply-results')
+      if (results.title) box.append(el('div', 'reply-results-title', results.title))
+      for (const item of results.items.slice(0, 6)) {
+        const href = safeHref(String(item.url || ''))
+        if (!href || !item.title) continue
+        const row = link('reply-result', href, [item.title, item.price].filter(Boolean).join(', '))
+        row.append(el('span', 'reply-result-icon', RESULT_ICON[results.kind] || '🔗'))
+        const body = el('span', 'reply-result-body')
+        body.append(el('span', 'reply-result-title', item.title))
+        const sub = [item.subtitle, item.meta].filter(Boolean).join(' · ')
+        if (sub) body.append(el('span', 'reply-result-sub', sub))
+        row.append(body)
+        if (item.price) row.append(el('span', 'reply-result-price', item.price))
+        box.append(row)
+      }
+      if (box.querySelector('.reply-result')) wrap.append(box)
+    }
+    const sources = Array.isArray(reply.sources) ? reply.sources.filter((s) => s && safeHref(String(s.url || ''))) : []
+    if (sources.length) {
+      const row = el('div', 'reply-sources')
+      sources.forEach((s, i) => {
+        const pill = link('reply-source', safeHref(String(s.url)), 'Source ' + (i + 1) + ': ' + (s.title || s.url))
+        pill.append(el('span', 'reply-source-n', String(i + 1)), el('span', 'reply-source-host', domainOf(s.url)))
+        pill.setAttribute('title', s.title || s.url)
+        row.append(pill)
+      })
+      wrap.append(row)
+    }
+    return wrap.childNodes.length ? wrap : null
+  }
+
+  return { parse, inline, safeHref, spansText, tableText, hasMarkdown, render, citeLinks, replyCards }
 })
