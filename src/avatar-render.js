@@ -14,6 +14,14 @@
 // changes; a new state (idle → working …) is swapped onto the live nodes, so
 // the animation carries on instead of restarting.
 //
+// Life between the loop's beats (the web's avatar_visibility_controller,
+// in small): once watch() runs, a CFA face on screen blinks at organic,
+// uneven intervals (55ms shut, 150ms open — the stylesheet's own blink, set
+// through data-cfa-blink), now and then twice, and an idle face glances
+// aside and back. An uploaded picture breathes on its own phase
+// (--avatar-phase; widget-tokens.css). The app icon never calls watch(), so
+// its capture is never caught mid-blink.
+//
 // Performance: animations pause while the window is hidden
 // (visibilitychange) and for boxes scrolled out of view
 // (IntersectionObserver); with prefers-reduced-motion the face is static.
@@ -68,6 +76,15 @@
   }
 
   const fill = (value, state) => value.split(STATE_TOKEN).join(state)
+
+  // A stable 0..1 from a string, so a picture always breathes on the same
+  // beat and two pictures side by side never move in lockstep.
+  function phaseOf (text) {
+    let sum = 0
+    for (let i = 0; i < text.length; i++) sum = (sum + text.charCodeAt(i)) % 8909
+    return (sum % 89) / 89
+  }
+  const PHOTO_BREATH_S = 8.4
 
   // The tree → DOM nodes. refs collects the nodes whose attributes or
   // classes carry the state, so it can be swapped later.
@@ -136,6 +153,7 @@
         box.style.background = p.color || ''
         box.style.color = p.color ? inkFor(p.color) : ''
         if (p.mode === 'image') {
+          box.style.setProperty('--avatar-phase', '-' + (phaseOf(p.url) * PHOTO_BREATH_S).toFixed(2) + 's')
           const img = doc.createElement('img')
           img.alt = ''
           img.referrerPolicy = 'no-referrer'
@@ -155,7 +173,54 @@
     }
     setState(box, p.state)
     if (watcher) watcher.observe(box)
+    if (p.mode === 'cfa') faces.add(box)
+    else faces.delete(box)
     return p
+  }
+
+  // ── Blinks and glances ─────────────────────────────────────────────
+  const faces = new Set()
+  const life = new WeakMap()
+  const EYES_SHUT = new Set(['sleeping', 'done', 'blocked'])
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo)
+  // Mostly 2.5–6s, skewed short, with the odd long stare.
+  const nextBlink = () => (Math.random() < 0.12 ? rand(6500, 9500) : rand(1300, 3200) + rand(1200, 2800))
+  function blink (face) {
+    face.setAttribute('data-cfa-blink', '')
+    setTimeout(() => face.removeAttribute('data-cfa-blink'), 70)
+  }
+  let lifeTimer = null
+  function startLife (win, doc) {
+    if (lifeTimer) return
+    lifeTimer = win.setInterval(() => {
+      const rootEl = doc.documentElement
+      if (rootEl.hasAttribute('data-cfa-paused') || rootEl.dataset.motion === 'reduce') return
+      const now = Date.now()
+      for (const box of faces) {
+        if (!box.isConnected || box.dataset.mode !== 'cfa') { faces.delete(box); continue }
+        if (box.hasAttribute('data-offscreen')) continue
+        const face = box.querySelector('.cfa-avatar')
+        if (!face) continue
+        const state = face.getAttribute('data-cfa-state') || 'idle'
+        let t = life.get(face)
+        if (!t) { t = { blink: now + rand(600, 3500), glance: now + rand(2500, 8000), back: 0 }; life.set(face, t) }
+        if (now >= t.blink) {
+          if (!EYES_SHUT.has(state)) {
+            blink(face)
+            if (Math.random() < 0.14) setTimeout(() => blink(face), 230)
+          }
+          t.blink = now + nextBlink()
+        }
+        if (t.back && now >= t.back) { face.style.setProperty('--cfa-glance', '0'); t.back = 0 }
+        if (now >= t.glance) {
+          if (state === 'idle') {
+            face.style.setProperty('--cfa-glance', Math.random() < 0.5 ? '-1' : '1')
+            t.back = now + rand(900, 1500)
+          }
+          t.glance = now + rand(6000, 11000)
+        }
+      }
+    }, 120)
   }
 
   // The avatar stylesheet (main fetched and checked it, avatar-css.js), as a
@@ -213,6 +278,7 @@
         }
       })
     }
+    startLife(win, doc)
     const seen = new WeakSet()
     watcher = {
       observe (box) {
