@@ -1109,6 +1109,7 @@ function startWidgetFeedAndTray () {
       prefs,
       actions,
       logos,
+      appIcon,
       getOpenAtLogin: () => {
         try { return app.getLoginItemSettings().openAtLogin } catch { return false }
       },

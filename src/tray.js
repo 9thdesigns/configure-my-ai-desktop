@@ -202,21 +202,56 @@ function trayMenuTemplate (state, options, actions) {
   return template
 }
 
-// macOS gets a template image (black + alpha; the OS tints it for light and
-// dark menu bars, and the "Template" suffix tells nativeImage so); Windows
-// and Linux get the colour app icon. The @2x files are picked up by name.
+// The default menu bar / tray icon is the app icon's own face (the blue
+// avatar), in colour on every platform — not a template image, which the OS
+// would flatten to a black silhouette. 18/36/54px for the macOS menu bar
+// (@2x and @3x are picked up by name); Windows and Linux scale it.
 function trayIconPath (platform = process.platform) {
-  return path.join(__dirname, 'assets', platform === 'darwin' ? 'trayTemplate.png' : 'tray.png')
+  return path.join(__dirname, 'assets', 'tray.png')
 }
 
-function createTray ({ store, prefs, actions, getOpenAtLogin, logos = null, platform = process.platform }) {
+// The menu bar icon is 18pt tall on macOS, 16px elsewhere.
+const traySize = (platform = process.platform) => (platform === 'darwin' ? 18 : 16)
+
+// The Manager's face (app-icon.js renders it at 512px) as a tray icon with
+// 1x/2x/3x representations so it stays sharp on Retina. null if it is empty.
+function faceTrayIcon (nativeImage, face, size) {
+  if (!face || face.isEmpty()) return null
+  const icon = nativeImage.createEmpty()
+  for (const scaleFactor of [1, 2, 3]) {
+    const px = size * scaleFactor
+    icon.addRepresentation({ scaleFactor, width: px, height: px, buffer: face.resize({ width: px, height: px, quality: 'best' }).toPNG() })
+  }
+  return icon
+}
+
+// appIcon is the "App icon: your Manager" controller (app-icon.js): while its
+// switch is on and the face is drawn, the tray wears the Manager's avatar;
+// otherwise (off, signed out, or the face failed to draw) the default avatar.
+function createTray ({ store, prefs, actions, getOpenAtLogin, logos = null, appIcon = null, platform = process.platform }) {
   const { Tray, Menu, nativeImage } = require('electron')
-  const image = nativeImage.createFromPath(trayIconPath(platform))
-  if (platform === 'darwin') image.setTemplateImage(true)
-  const tray = new Tray(image)
+  const defaultImage = nativeImage.createFromPath(trayIconPath(platform))
+  let faceSource = null
+  let faceImage = null
+  const currentImage = () => {
+    const face = appIcon?.current?.() || null
+    if (!face) return defaultImage
+    if (face !== faceSource) {
+      faceSource = face
+      try { faceImage = faceTrayIcon(nativeImage, face, traySize(platform)) } catch { faceImage = null }
+    }
+    return faceImage || defaultImage
+  }
+  let shown = currentImage()
+  const tray = new Tray(shown)
 
   const render = () => {
     if (tray.isDestroyed()) return
+    const image = currentImage()
+    if (image !== shown) {
+      shown = image
+      tray.setImage(image)
+    }
     const state = store.get()
     const template = trayMenuTemplate(state, { prefs: prefs.get(), openAtLogin: getOpenAtLogin(), platform, iconFor: logos?.iconFor, shortcutUnavailable: actions.isShortcutUnavailable?.() }, actions)
     tray.setContextMenu(Menu.buildFromTemplate(template))
@@ -229,7 +264,7 @@ function createTray ({ store, prefs, actions, getOpenAtLogin, logos = null, plat
   if (platform === 'win32') tray.on('click', () => actions.openApp())
 
   // A workspace logo finishing its download rebuilds the menu with it.
-  const unsubscribe = [store.onChange(render), prefs.onChange(render), ...(logos ? [logos.onChange(render)] : [])]
+  const unsubscribe = [store.onChange(render), prefs.onChange(render), ...(logos ? [logos.onChange(render)] : []), ...(appIcon?.onChange ? [appIcon.onChange(render)] : [])]
   render()
 
   return {
@@ -242,4 +277,4 @@ function createTray ({ store, prefs, actions, getOpenAtLogin, logos = null, plat
   }
 }
 
-module.exports = { trayTitle, trayTooltip, trayMenuTemplate, trayIconPath, createTray }
+module.exports = { trayTitle, trayTooltip, trayMenuTemplate, trayIconPath, traySize, faceTrayIcon, createTray }

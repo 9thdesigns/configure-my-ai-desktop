@@ -39,6 +39,9 @@ function createAppIconController ({ prefs, store, render, apply, restore, getCss
   let image = null
   let timer = null
   let generation = 0
+  const listeners = new Set()
+  // The tray (tray.js) wears the same face; it hears every change.
+  const notify = () => { for (const fn of listeners) { try { fn(image) } catch {} } }
 
   const wanted = () => prefs.get().managerAppIcon === true
 
@@ -50,11 +53,21 @@ function createAppIconController ({ prefs, store, render, apply, restore, getCss
         shownKey = null
         image = null
         restore()
+        notify()
       }
       return
     }
     const manager = store.get()?.manager || null
     const key = iconKey(manager)
+    // Signed out (no Manager any more): back to the app's own icon, never a
+    // stale face.
+    if (!key && shownKey !== null) {
+      shownKey = null
+      image = null
+      restore()
+      notify()
+      return
+    }
     if (!key || key === shownKey) return
     try {
       const css = await getCss(store.get()?.avatar_css_url || null)
@@ -64,6 +77,7 @@ function createAppIconController ({ prefs, store, render, apply, restore, getCss
       image = drawn
       shownKey = key
       apply(drawn)
+      notify()
     } catch (error) {
       log(`app icon: ${error.message}`)
     }
@@ -81,6 +95,11 @@ function createAppIconController ({ prefs, store, render, apply, restore, getCss
   return {
     // A window made after the icon was set (the main window reopened).
     current: () => image,
+    // fn(image | null) after the face changes or goes back to the default.
+    onChange (fn) {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
     enabled: wanted,
     set (on) {
       prefs.set({ managerAppIcon: on === true })

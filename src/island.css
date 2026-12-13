@@ -801,3 +801,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :root[data-transparency="reduce"] .chip-row { border-color: #3a3938; }
 :root[data-transparency="reduce"] .chip-x:hover,
 :root[data-transparency="reduce"] :is(.composer-plus, .composer-mic):hover:not([aria-disabled="true"]) { background: #2f2e2d; }
+
+/* Island: anything clickable shows the pointer (links, menu rows, tabs,
+   [data-action] controls, form pickers); anything disabled does not. */
+a[href], summary, select, label[for], [role="button"], [role="link"], [role="menuitem"],
+[role="option"], [role="tab"], [data-action], input[type="checkbox"], input[type="radio"], input[type="file"] { cursor: pointer; }
+button:disabled, [disabled], [aria-disabled="true"], [data-action][aria-disabled="true"] { cursor: default; }

@@ -86,13 +86,13 @@ test('signed out: no workspaces or bots, a sign-in prompt instead of a bot', () 
   assert.deepEqual(calls, [['openApp']])
 })
 
-test('the macOS icon is a template image; others get the colour icon; both ship', () => {
-  assert.match(trayIconPath('darwin'), /trayTemplate\.png$/)
-  assert.match(trayIconPath('win32'), /tray\.png$/)
-  for (const platform of ['darwin', 'linux']) {
+test('every platform gets the default avatar in colour (not a template robot); 1x/2x/3x ship', () => {
+  for (const platform of ['darwin', 'win32', 'linux']) {
     const file = trayIconPath(platform)
+    assert.match(file, /tray\.png$/)
     assert.ok(fs.existsSync(file), file)
     assert.ok(fs.existsSync(file.replace('.png', '@2x.png')))
+    assert.ok(fs.existsSync(file.replace('.png', '@3x.png')))
   }
 })
 
