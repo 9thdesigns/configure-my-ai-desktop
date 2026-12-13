@@ -491,6 +491,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
   padding-right: 2px;
+  /* The working row's face sits at the lines' left edge, and a scroller
+     clips every side: the face's sway, perk and glow were cut there.
+     8px of room taken back from .compose's 12px gutter, so nothing in the
+     lines moves (t731u). */
+  padding-left: 8px;
+  margin-left: -8px;
 }
 .compose-lines > * { flex: none; }
 /* A composer grown with its text pushes against that 440px: the island
