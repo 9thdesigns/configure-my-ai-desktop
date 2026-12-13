@@ -144,7 +144,7 @@ button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
 }
 .voice-memo__error { font-size: 12px; color: #d9534f; }
 .voice-memo__error[hidden] { display: none; }
-.voice-memo__transcript summary { font-size: 12px; opacity: 0.75; cursor: default; list-style-position: inside; }
+.voice-memo__transcript summary { font-size: 12px; opacity: 0.75; cursor: pointer; list-style-position: inside; }
 .voice-memo__text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; margin-top: 4px; user-select: text; -webkit-user-select: text; }
 .voice-memo-status { font-size: 12px; line-height: 1.35; opacity: 0.75; margin-top: 4px; }
 .voice-memo-status.is-failed { opacity: 0.85; }
@@ -191,3 +191,9 @@ button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
 .notice-actions .notice-action:disabled { opacity: 0.45; cursor: default; }
 .notice-error { flex-basis: 100%; font-size: 12px; line-height: 16px; color: #d9534f; }
 .notice-error[hidden] { display: none; }
+
+/* Chat: anything clickable shows the pointer (links, menu rows, tabs,
+   [data-action] controls, form pickers); anything disabled does not. */
+a[href], summary, select, label[for], [role="button"], [role="link"], [role="menuitem"],
+[role="option"], [role="tab"], [data-action], input[type="checkbox"], input[type="radio"], input[type="file"] { cursor: pointer; }
+button:disabled, [disabled], [aria-disabled="true"], [data-action][aria-disabled="true"] { cursor: default; }

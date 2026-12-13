@@ -1058,3 +1058,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
    gives way to the bar's own amber. */
 :root[data-transparency="reduce"] .dock-strip-bar { opacity: 1; }
 :root[data-transparency="reduce"] .dock-strip-wash { display: none; }
+
+/* Widget: anything clickable shows the pointer (links, menu rows, tabs,
+   [data-action] controls, form pickers); anything disabled does not. */
+a[href], summary, select, label[for], [role="button"], [role="link"], [role="menuitem"],
+[role="option"], [role="tab"], [data-action], input[type="checkbox"], input[type="radio"], input[type="file"] { cursor: pointer; }
+button:disabled, [disabled], [aria-disabled="true"], [data-action][aria-disabled="true"] { cursor: default; }
