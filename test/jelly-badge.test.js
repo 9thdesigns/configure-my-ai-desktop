@@ -57,7 +57,7 @@ test('bursts: a change within 400ms of the last waits for the window to end', ()
 })
 
 test('the tray title counts the same way', () => {
-  assert.equal(trayTitle({ needs_you: 3 }), 'Config My AI · 3')
-  assert.equal(trayTitle({ needs_you: 250 }), 'Config My AI · 99+')
-  assert.equal(trayTitle({ needs_you: 0 }), 'Config My AI')
+  assert.equal(trayTitle({ needs_you: 3 }), '3')
+  assert.equal(trayTitle({ needs_you: 250 }), '99+')
+  assert.equal(trayTitle({ needs_you: 0 }), '')
 })
