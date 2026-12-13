@@ -72,8 +72,8 @@ test('the Tasks list: title, who is doing it, and whether it opens', () => {
 })
 
 test('the menu bar: needs-you first, then the running count, then just the name', () => {
-  assert.equal(trayTitle(withRunning([])), 'Config My AI')
-  assert.equal(trayTitle(withRunning([RUN, CODE])), 'Config My AI · 2 running')
-  assert.equal(trayTitle({ ...withRunning([RUN]), needs_you: 3 }), 'Config My AI · 3')
+  assert.equal(trayTitle(withRunning([])), '')
+  assert.equal(trayTitle(withRunning([RUN, CODE])), '2 running')
+  assert.equal(trayTitle({ ...withRunning([RUN]), needs_you: 3 }), '3')
   assert.match(trayTooltip(withRunning([RUN])), /— 1 running$/)
 })

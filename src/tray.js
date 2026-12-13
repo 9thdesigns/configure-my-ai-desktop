@@ -17,27 +17,24 @@ const { shortcutMenuItems } = require('./island-composer')
 // "99+" (jelly-badge.js; the tray title is native text, so only the count).
 const { formatCount: needsText } = require('./jelly-badge')
 
-// "Max · 2" — the focused bot's name and the needs-you count; just the name
-// when nothing is waiting; empty (icon only) before there is any state, so a
-// signed-out app shows no stale name.
-// The menu bar label is the app's name, not the focused bot's (t501u); the
-// bot icon stays beside it and the bot's name lives in the tooltip and menu.
-const TRAY_LABEL = 'Config My AI'
+// The menu bar shows only the avatar icon and, while something needs you or
+// is running, its count — never the app's name (pt720u). The name lives in
+// the tooltip and the menu.
 
 // How many things are in progress on the workspace (widget-state.js
 // `running`: the web app, the desktop, bots, the manager). 0 from an older
 // server.
 const runningCount = (state) => (Array.isArray(state?.running) ? state.running.length : 0)
 
-// "Config My AI · 2" while things need you; "Config My AI · 3 running" while
-// nothing needs you but work is in progress anywhere on the workspace; just
-// the name when all is quiet.
+// "2" while things need you; "3 running" while nothing needs you but work is
+// in progress anywhere on the workspace; empty (icon only) when all is quiet
+// or there is no state yet (signed out).
 function trayTitle (state) {
   if (!state) return ''
   const needs = needsText(state.needs_you)
-  if (needs) return `${TRAY_LABEL} · ${needs}`
+  if (needs) return needs
   const running = runningCount(state)
-  return running ? `${TRAY_LABEL} · ${needsText(running)} running` : TRAY_LABEL
+  return running ? needsText(running) + ' running' : ''
 }
 
 function trayTooltip (state) {
@@ -202,8 +199,8 @@ function trayMenuTemplate (state, options, actions) {
   return template
 }
 
-// The default menu bar / tray icon is the app icon's own face (the blue
-// avatar), in colour on every platform — not a template image, which the OS
+// The default menu bar / tray icon is the default CMA bot avatar (the round
+// blue face with eyes, in the app icon's blue), in colour on every platform — not a template image, which the OS
 // would flatten to a black silhouette. 18/36/54px for the macOS menu bar
 // (@2x and @3x are picked up by name); Windows and Linux scale it.
 function trayIconPath (platform = process.platform) {
