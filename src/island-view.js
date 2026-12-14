@@ -53,8 +53,9 @@
       const clipEl = island.querySelector('.island-clip')
       const menuEl = document.querySelector('[data-role="menu"]')
       let natural = shellOpen && clipEl ? Math.max(island.offsetHeight, clipEl.scrollHeight) : island.offsetHeight
-      // An open actions menu hangs below the island (top edge): room for it.
-      if (menuEl && !menuEl.hidden) for (const m of document.querySelectorAll('.menu:not([hidden]):not([inert])')) natural = Math.max(natural, m.offsetTop + m.offsetHeight + 8)
+      // An open menu (the actions menu, or the "/" menu opening downward)
+      // hangs below the island's content: room for it.
+      if (menuEl) for (const m of document.querySelectorAll('.menu:not([hidden]):not([inert])')) natural = Math.max(natural, m.offsetTop + m.offsetHeight + 8)
       api.reportHeight(Math.ceil(natural))
       reportHitRects()
     })
@@ -1136,7 +1137,7 @@
   }
 
   function updateComposerButtons () {
-    const hasText = composeEls.input.value.trim().length > 0 || Boolean(composerState?.attachments?.screenshot) || Boolean(composerState?.attachments?.files?.length)
+    const hasText = composeEls.input.value.trim().length > 0 || Boolean(slashChip) || Boolean(composerState?.attachments?.screenshot) || Boolean(composerState?.attachments?.files?.length)
     composeEls.send.disabled = !hasText || sending || Boolean(composerState?.awaiting)
   }
 
@@ -1229,16 +1230,21 @@
   if (typeof api.onComposer === 'function') api.onComposer(renderComposer)
 
   async function sendComposed () {
-    const text = composeEls.input.value.trim()
+    const typed = composeEls.input.value.trim()
+    // A "/" chip goes out as plain words: "Write a page: <text>" (slash-menu.js).
+    const chip = slashChip
+    const text = chip && slash ? slash.chipSentence(chip, typed) : typed
     const attached = Boolean(composerState?.attachments?.screenshot || composerState?.attachments?.files?.length)
     if ((!text && !attached) || sending || composerState?.awaiting) return
     sending = true
+    slashMenu?.close()
     // The typed text goes up as the sent line now, with the dots under it;
-    // if the send fails it comes back to the field.
+    // if the send fails it comes back to the field (and the chip with it).
     if (text) {
       pendingText = text
       mainHasPending = false
       composeEls.input.value = ''
+      setChip(null)
       autosizeInput()
       renderComposer(composerState || {})
     }
@@ -1246,7 +1252,7 @@
     const ok = await Promise.resolve(api.send(text)).catch(() => false)
     sending = false
     pendingText = null
-    if (ok) { composeEls.input.value = ''; autosizeInput() } else if (text && !composeEls.input.value) { composeEls.input.value = text; autosizeInput() }
+    if (ok) { composeEls.input.value = ''; autosizeInput() } else if (text && !composeEls.input.value) { composeEls.input.value = typed; if (chip) setChip(chip); autosizeInput() }
     if (composerState) renderComposer(composerState)
     updateComposerButtons()
   }
@@ -1265,6 +1271,57 @@
   })
   const composerField = window.CmaComposer.attach(composeEls.input, { onResize: reportHeight })
   const autosizeInput = () => composerField.sync()
+
+  // The "/" menu (slash-menu.js, Grok parity P1): "/" at the start or after
+  // a space lists the Manager's skills, the bots and a few actions, from
+  // GET /composer/menu (main asks; a minute's cache there and here). A bot
+  // writes "@slug "; a skill or action becomes a 24px chip at the start of
+  // the field, sent as plain words. Backspace at the start or × drops it.
+  const slash = window.SlashMenu || null
+  let slashChip = null
+  let slashCache = null
+  const slashChipEl = el('span', 'composer-chip')
+  slashChipEl.hidden = true
+  const slashChipText = el('span', 'composer-chip-label')
+  const slashChipX = el('button', 'composer-chip-x', '×')
+  slashChipX.type = 'button'
+  slashChipX.setAttribute('aria-label', 'Remove')
+  slashChipX.addEventListener('click', () => { setChip(null); composeEls.input.focus() })
+  slashChipEl.append(slashChipText, slashChipX)
+  composeEls.input.before(slashChipEl)
+  function setChip (entry) {
+    slashChip = entry || null
+    slashChipEl.hidden = !slashChip
+    if (slashChip) {
+      slashChipText.textContent = slash.chipLabel(slashChip)
+      slashChipX.setAttribute('aria-label', `Remove ${slashChipText.textContent}`)
+    }
+    updateComposerButtons()
+    autosizeInput()
+  }
+  const slashMenu = slash && typeof api.composerMenu === 'function'
+    ? slash.createSlashMenu({
+      input: composeEls.input,
+      host: island,
+      anchor: composeEls.form.querySelector('.composer-pill'),
+      // The island's window stops at 440px (island-window.js MAX_HEIGHT).
+      maxBottom: 440,
+      load: async () => {
+        if (slashCache && Date.now() - slashCache.at < 60_000) return slashCache.menu
+        const menu = await api.composerMenu()
+        if (menu) slashCache = { menu, at: Date.now() }
+        return menu
+      },
+      onChip: setChip,
+      onLayout: reportHeight,
+      reducedMotion: () => reducedMotion(),
+    })
+    : null
+  composeEls.input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Backspace' || !slashChip || event.isComposing) return
+    const input = composeEls.input
+    if (input.selectionStart === 0 && input.selectionEnd === 0) { event.preventDefault(); setChip(null) }
+  })
   composeEls.input.addEventListener('input', updateComposerButtons)
   // Dictation happens in the app's composer, where the microphone works.
   composeEls.mic.addEventListener('click', () => api.openInApp('manager'))

@@ -369,7 +369,7 @@ const sameBounds = (a, b) => Boolean(a && b) && a.x === b.x && a.y === b.y && a.
 //   copyText(t)   — Copy on a code block or table
 //   showInFolder(p), openScreenSettings()
 //   localTools()  — "Allow Bots to Ask to Use This Computer" is on
-function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, fetchAudio = async () => null, fetchLinkPreview = async () => null, runtimeSignIn = async () => null, noticeActions = null, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
+function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, fetchAudio = async () => null, fetchLinkPreview = async () => null, fetchComposerMenu = async () => null, runtimeSignIn = async () => null, noticeActions = null, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
   const { BrowserWindow, screen, session, globalShortcut } = electron
 
   // --- Shared across every display's island ---------------------------------------
@@ -1539,6 +1539,8 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       if (typeof url !== 'string' || url.length > 2048 || !/^https?:\/\//i.test(url)) return null
       return fetchLinkPreview(url).catch(() => null)
     })
+    // The composer's "/" menu lists (composer-menu.js): plain strings only.
+    handle('cma-island:composer-menu', () => fetchComposerMenu().catch(() => null))
     on('cma-island:copy', (_s, text) => { if (typeof text === 'string') copyText(text.slice(0, 200_000)) })
 
     // The pill's click while recording: stop.
