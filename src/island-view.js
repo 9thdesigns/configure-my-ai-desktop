@@ -847,6 +847,7 @@
   let replyId = null
   let revealFrame = 0
   let replyStreamed = false
+  let replyBody = null
   let tasksOpen = false
   let sessionTail = null
 
@@ -1000,7 +1001,8 @@
   }
   composeEls.lines.addEventListener('scroll', () => {
     const box = composeEls.lines
-    box.dataset.pinned = String(box.scrollHeight - box.scrollTop - box.clientHeight < 24)
+    // Following while within 80px of the bottom (ReplyReveal.FOLLOW_SLACK).
+    box.dataset.pinned = String(box.scrollHeight - box.scrollTop - box.clientHeight < (window.ReplyReveal?.FOLLOW_SLACK ?? 80))
   }, { passive: true })
 
   // --- Tasks: what is in progress on the workspace (composerPayload.running)
@@ -1118,17 +1120,50 @@
   let replyNotice = null
   let replyMemo = null
   let revealing = false
-  function reveal (node, text) {
+  // How far the reply's reveal has got, in characters of its text.
+  let revealShown = 0
+  // Word by word, never half-open markdown, at least 40 chars/s and never more
+  // than 600ms behind what has arrived (reply-reveal.js, Parity P12). A reply
+  // that streams in continues from where it was: only the new words come in.
+  // A code block or table appears whole and fades in over 120ms
+  // (--motion-fast on the web). The bubble is re-rendered every frame, so
+  // the fade is carried across renders by a negative animation-delay.
+  let blockSeenAt = []
+  function fadeNewBlocks (node, now) {
+    node.querySelectorAll('pre, table').forEach((block, i) => {
+      if (blockSeenAt[i] == null) blockSeenAt[i] = now
+      const elapsed = now - blockSeenAt[i]
+      if (elapsed >= 120) return
+      block.classList.add('rr-block-in')
+      block.style.animationDelay = `-${Math.round(elapsed)}ms`
+    })
+  }
+
+  function reveal (node, text, { from = 0, streaming = false, attachments = null } = {}) {
     cancelAnimationFrame(revealFrame)
-    if (reducedMotion()) { revealing = false; paintLine(node, text, null, true, false, replyActions, replyNotice); return }
+    const RR = window.ReplyReveal
+    const settledExtras = (live) => (live ? [null, null, null] : [replyActions, replyNotice, replyMemo])
+    if (reducedMotion() || !RR) {
+      revealing = false
+      revealShown = text.length
+      paintLine(node, text, attachments, true, streaming, ...settledExtras(streaming))
+      return
+    }
     revealing = true
-    const rate = Math.max(90, text.length / 1.5)
-    const t0 = performance.now()
-    paintLine(node, '', null, true)
-    const step = () => {
-      const n = Math.min(text.length, Math.ceil(((performance.now() - t0) / 1000) * rate))
-      revealing = n < text.length
-      paintLine(node, text.slice(0, n), null, true, revealing, revealing ? null : replyActions, revealing ? null : replyNotice)
+    // A settling reply finishes what is left on the quicker settle deadline.
+    const left = from > 0 && !streaming ? RR.SETTLE_CATCH_UP_MS : RR.CATCH_UP_MS
+    let state = { shown: Math.min(Math.max(0, from), text.length), carry: 0, left }
+    let last = null
+    if (!state.shown) paintLine(node, '', null, true, true)
+    const step = (now) => {
+      const dt = last == null ? 16 : Math.min(250, now - last)
+      last = now
+      state = RR.step(state, text, dt)
+      revealShown = state.shown
+      revealing = state.shown < text.length
+      const live = revealing || streaming
+      paintLine(node, revealing ? RR.safePrefix(text, state.shown) : text, revealing ? null : attachments, true, live, ...settledExtras(live))
+      fadeNewBlocks(node, now)
       followReply()
       reportHeight()
       if (revealing) revealFrame = requestAnimationFrame(step)
@@ -1193,13 +1228,20 @@
           // Streaming in (the server's beats as they are written): what has
           // arrived is just there. A reply that arrives whole is revealed.
           replyStreamed = cv.reply.streaming === true
-          if (replyStreamed) { cancelAnimationFrame(revealFrame); paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, true) } else reveal(replyEl, cv.reply.body)
+          replyBody = cv.reply.body
+          revealShown = 0
+          blockSeenAt = []
+          reveal(replyEl, cv.reply.body, { streaming: replyStreamed, attachments: cv.reply.attachments })
         } else if (!replyStreamed && !revealing) {
           // Revealed already; its cards may come with a later view.
           if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, false, replyActions, replyNotice, replyMemo)) reportHeight()
+        } else if (replyStreamed && (cv.reply.body !== replyBody || revealing)) {
+          // The same reply, grown: the reveal carries on from where it was,
+          // so only the new words come in and nothing re-types (Parity P12).
+          replyBody = cv.reply.body
+          reveal(replyEl, cv.reply.body, { from: revealShown, streaming: cv.reply.streaming === true, attachments: cv.reply.attachments })
         } else if (replyStreamed) {
-          // The same reply, grown (or settled): set in place, never revealed
-          // a second time, so nothing flickers or re-types. (The same text
+          // Settled with the text already shown: set in place. (The same text
           // settling repaints too: a tag held back while streaming is let go.)
           if (paintLine(replyEl, cv.reply.body, cv.reply.attachments, true, cv.reply.streaming === true, replyActions, cv.reply.streaming === true ? null : replyNotice, cv.reply.streaming === true ? null : replyMemo)) reportHeight()
         }

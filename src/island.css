@@ -912,3 +912,10 @@ button:disabled, [disabled], [aria-disabled="true"], [data-action][aria-disabled
 .island:not(.is-expanded) .file-drop-overlay__label { padding: 2px 10px; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .file-drop-overlay { transition: none; } }
 :root[data-motion="reduce"] .file-drop-overlay { transition: none; }
+
+/* A code block or table in a reply appears whole and fades in over 120ms
+   (reply-reveal.js, Parity P12; the web's --motion-fast). */
+@media (prefers-reduced-motion: no-preference) {
+  .rr-block-in { animation: rr-block-in 120ms ease-out both; }
+}
+@keyframes rr-block-in { from { opacity: 0; } to { opacity: 1; } }
