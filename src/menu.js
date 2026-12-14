@@ -3,7 +3,7 @@
 // and Help links into the site itself.
 
 const { Menu, shell } = require('electron')
-const { goBack, goHome } = require('./menu-actions')
+const { goBack, goHome, newBot, newChat } = require('./menu-actions')
 const { islandMenuItem, syncIslandMenuItem } = require('./island-window')
 const { shareScreenMenuItem, syncShareScreenMenuItem } = require('./screen-share')
 const { hapticsMenuItem, syncHapticsMenuItem } = require('./haptics')
@@ -18,7 +18,17 @@ function installMenu ({ appUrl, startUrl, getWindow, onCheckForUpdates, localAcc
 
   const template = [
     { role: 'appMenu' },
-    { role: 'fileMenu' },
+    {
+      // New Bot / New Chat (parity P2): the web rail's ⌘N / ⇧⌘N, which the
+      // browser would otherwise keep for its own windows.
+      label: 'File',
+      submenu: [
+        { label: 'New Bot', accelerator: 'CmdOrCtrl+N', click: () => newBot(contents(), appUrl) },
+        { label: 'New Chat', accelerator: 'Shift+CmdOrCtrl+N', click: () => newChat(contents(), appUrl) },
+        { type: 'separator' },
+        process.platform === 'darwin' ? { role: 'close' } : { role: 'quit' },
+      ],
+    },
     { role: 'editMenu' },
     {
       label: 'View',
