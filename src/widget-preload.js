@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('cmaWidget', {
   unstageFile: (botId, id) => ipcRenderer.invoke('cma-widget:unstage-file', { bot_id: botId, id: String(id) }),
   openAttachment: (url) => ipcRenderer.send('cma-widget:open-attachment', String(url)),
   openLink: (url) => ipcRenderer.send('cma-widget:open-link', String(url)),
+  // A link's preview card: { status, data } or null (link-previews.js).
+  linkPreview: (url) => ipcRenderer.invoke('cma-widget:link-preview', String(url)),
   // A reply's action card, by its id only (main looks up the url).
   openAction: (botId, actionId) => ipcRenderer.send('cma-widget:open-action', { bot_id: String(botId), action_id: String(actionId) }),
   copy: (text) => ipcRenderer.send('cma-widget:copy', String(text)),

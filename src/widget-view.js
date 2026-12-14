@@ -89,6 +89,21 @@
   const openAction = (id) => api.openAction && layout.botId && api.openAction(layout.botId, id)
   const mdOptions = { onCopy: (text) => api.copy && api.copy(text), onLink: (href) => api.openLink && api.openLink(href) }
   const openAttachment = (url) => api.openAttachment && api.openAttachment(url)
+  // The card under a link in a bubble (link-previews.js), both sides, once
+  // the message is finished; main asks the server. A card arriving below
+  // the words keeps the list at the bottom when it was there.
+  const previews = window.LinkPreviews && typeof api.linkPreview === 'function'
+    ? window.LinkPreviews.createLinkPreviews({
+      fetch: (url) => api.linkPreview(url),
+      doc: document,
+      onLink: mdOptions.onLink,
+      onChange: (row) => {
+        const box = row.nextElementSibling
+        const gap = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
+        if (box && gap - box.offsetHeight < 40) messagesEl.scrollTop = messagesEl.scrollHeight
+      },
+    })
+    : null
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag)
@@ -1248,6 +1263,7 @@
   let outboxSeq = 0
   let toBottom = true // the next render scrolls to the bottom regardless
   let statusRow = null
+  let liveKey = null // the reply still being written (link previews wait)
   // The user's message a send answered beside the running work ("responded")
   // left last: the typing bubble ("Replying") shows until an assistant
   // message follows it.
@@ -1271,6 +1287,7 @@
     if (rows.size) {
       for (const row of rows.values()) row.remove()
       rows.clear()
+      for (const box of messagesEl.querySelectorAll('.link-previews')) box.remove()
     }
     if (!statusRow) {
       statusRow = el('li', 'messages-empty')
@@ -1342,10 +1359,15 @@
       const sig = `memo\u0000${item.key}`
       if (bodySig.get(row) === sig) return
       bodySig.set(row, sig)
+      previewText.delete(row)
       return row.replaceChildren(memoBubble(item.key, memo))
     }
     paintBody(row, body, files, rich, actions, memo, item.role === 'assistant' ? item.notice : null, reply)
+    if (item.role === 'user' || item.role === 'assistant') previewText.set(row, body)
   }
+  // What a bubble's link previews read (renderMessages attaches them once
+  // the row is in place): its words, null for a voice memo.
+  const previewText = new WeakMap()
 
   // A bubble's words and attachments. A reply with markdown is drawn by
   // chat-markdown.js (safe nodes only; links and Copy go through main); plain
@@ -1484,6 +1506,10 @@
     // on an answer; "Working on …" under it.
     const typing = botById(layout.botId)?.mood === 'working'
     const items = format.threadItems(thread, { outbox, runningWork: conversation.running_work, replyingAfter, typing, working: conversation.working })
+    // The reply being written, while the bot is still at work: the newest
+    // message, when it is the bot's. Its link previews wait for it to end.
+    const lastMessage = items.findLast((item) => item.kind === 'message')
+    liveKey = (typing || conversation.working) && lastMessage && lastMessage.role === 'assistant' ? lastMessage.key : null
     const keys = new Set(items.map((item) => item.key))
 
     // Something kept on screen, to hold the view still if rows above it go.
@@ -1492,6 +1518,8 @@
 
     for (const row of [...messagesEl.children]) {
       if (keys.has(row.dataset.key)) continue
+      // A bubble's link previews stay with it (link-previews.js).
+      if (row.dataset.previewFor && keys.has(row.dataset.previewFor)) continue
       rows.delete(row.dataset.key)
       row.remove()
     }
@@ -1510,6 +1538,12 @@
       paintRow(row, item)
       if (row === cursor) cursor = cursor.nextSibling
       else messagesEl.insertBefore(row, cursor)
+      // Link previews right after the bubble, once it is in place: a reply
+      // the bot is still writing waits.
+      if (previews && item.kind === 'message') {
+        previews.attach(row, previewText.get(row) || '', { settled: item.key !== liveKey, side: item.role })
+        if (cursor && cursor.dataset && cursor.dataset.previewFor === item.key) cursor = cursor.nextSibling
+      }
     }
 
     tickElapsed()

@@ -43,6 +43,7 @@ const { initLocalTools } = require('./local-tools-main')
 const { createAppIconController, createElectronRenderer, createElectronApplier } = require('./app-icon')
 const { createAgentInstaller } = require('./agent-installer')
 const { createAudioFetcher } = require('./voice-memo-audio')
+const { createLinkPreviewFetcher } = require('./link-preview-fetch')
 const { createNoticeActions } = require('./provider-notice')
 const { conversationFrom } = require('./widget-chat')
 const { createAgentSetup, setupLinkIn, PROTOCOL: SETUP_PROTOCOL, DEVICES_PATH } = require('./agent-setup')
@@ -1001,6 +1002,9 @@ function startWidgetFeedAndTray () {
   // A Manager voice memo's audio for the dock and the island (their windows
   // have no web session): fetched here, on the signed-in default session.
   const fetchAudio = createAudioFetcher({ net, session, isAppUrl })
+  // A link's preview card under a bubble (src/link-previews.js), asked of
+  // our server on the same signed-in session.
+  const fetchLinkPreview = createLinkPreviewFetcher({ request: electronRequest })
   // "Sign in again" on a Manager reply's notice (src/runtime-sign-in.js).
   const runtimeSignIn = createRuntimeSignIn({
     agent: agentInstaller,
@@ -1020,6 +1024,7 @@ function startWidgetFeedAndTray () {
   })
   widget = createWidgetController({
     fetchAudio,
+    fetchLinkPreview,
     noticeActions,
     store: widgetStore,
     openLink: (url) => openChatLink(url),
@@ -1054,6 +1059,7 @@ function startWidgetFeedAndTray () {
   // draws a notch on any display, in unpackaged builds only.
   island = createIslandController({
     fetchAudio,
+    fetchLinkPreview,
     noticeActions,
     runtimeSignIn,
     store: widgetStore,

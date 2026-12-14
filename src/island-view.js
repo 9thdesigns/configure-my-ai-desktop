@@ -885,7 +885,40 @@
   const bodies = new WeakMap()
   const painted = new WeakMap()
   const bodyOf = (node) => (bodies.has(node) ? bodies.get(node) : node.textContent)
+  // The card under a link in a bubble (link-previews.js), both sides, once
+  // the message is finished (never while it streams or is revealed); main
+  // asks the server. The lines are drawn afresh on every change, so a card
+  // comes back from the page's cache at once, without a fetch or a fade.
+  const previews = window.LinkPreviews && typeof api.linkPreview === 'function'
+    ? window.LinkPreviews.createLinkPreviews({
+      fetch: (url) => api.linkPreview(url),
+      doc: document,
+      onLink: mdOptions.onLink,
+      onChange: () => { followReply(); reportHeight() },
+    })
+    : null
+  const BUBBLE = /\bis-(?:mine|sent|theirs|reply)\b/
+  const MINE = /\bis-(?:mine|sent)\b/
+  // What a bubble's link previews read: its words, and whether it is
+  // finished. The cards go right after the bubble, so they are attached once
+  // it is in place (attachPreviews, after the lines are drawn; at once for
+  // the reply, which stays in place while it streams).
+  const previewOf = new WeakMap()
+  function attachPreviews (node) {
+    const p = previews && previewOf.get(node)
+    if (p && node.parentNode) previews.attach(node, p.text, { settled: p.settled, side: MINE.test(node.className) ? 'user' : 'assistant' })
+  }
   function paintLine (node, text, attachments = null, markdown = false, streaming = false, actions = null, notice = null, memo = null) {
+    const changed = paintLineBody(node, text, attachments, markdown, streaming, actions, notice, memo)
+    const ready = memo && memo.memo && memo.memo.state === 'ready'
+    if (previews && !ready && BUBBLE.test(node.className)) {
+      const raw = String(text || '')
+      previewOf.set(node, { text: markdown && directives ? directives.strip(raw, { streaming }) : raw, settled: !streaming })
+      attachPreviews(node)
+    } else previewOf.delete(node)
+    return changed
+  }
+  function paintLineBody (node, text, attachments = null, markdown = false, streaming = false, actions = null, notice = null, memo = null) {
     const raw = String(text || '')
     // A ready voice memo is the audio bubble in place of the words.
     if (memo && memo.memo && memo.memo.state === 'ready' && memoApi) {
@@ -1173,6 +1206,7 @@
     if (cv.error && COMPOSE_ERRORS[cv.error]) nodes.push(line('compose-line is-error', COMPOSE_ERRORS[cv.error]))
     markRuns(nodes, cv.sent && cv.reply ? cv.reply.body : null)
     composeEls.lines.replaceChildren(...nodes)
+    for (const node of nodes) attachPreviews(node)
     // Newest at the bottom, in view: whenever the session gains a message
     // (or is reset) the box goes back to the end; otherwise a reader who
     // scrolled up stays where they are.
