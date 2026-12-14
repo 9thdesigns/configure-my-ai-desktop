@@ -147,3 +147,10 @@ test('a waiting bot carries its options; nothing waiting carries none', () => {
   assert.deepEqual(quiet.seats[0].state.options, [])
   assert.equal(quiet.seats[0].state.allow_other, false)
 })
+
+test("the manager keeps its About line (parity P9), cleaned and capped; seats carry none", () => {
+  const state = widgetStateFrom({ ...fixture, manager: { ...fixture.manager, about: '  Runs   the\nshop ' + 'x'.repeat(200) } })
+  assert.equal(state.manager.about.startsWith('Runs the shop'), true)
+  assert.ok(state.manager.about.length <= 80)
+  assert.equal(widgetStateFrom(fixture).manager.about, undefined)
+})

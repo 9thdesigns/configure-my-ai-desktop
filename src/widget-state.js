@@ -48,6 +48,7 @@ const MANAGER_ID = 'manager'
 const MAX_SEATS = 50
 const MAX_WORKSPACES = 50
 const MAX_NAME = 80
+const MAX_ABOUT = 80
 const MAX_INITIALS = 4
 const MAX_DETAIL = 500
 const CHAT_ATTACHMENT_KINDS = Object.freeze(['screenshot', 'file'])
@@ -243,7 +244,10 @@ function validManager (input, trusted = false) {
   if (!input || typeof input !== 'object') return null
   const id = validId(input.id)
   if (!id) return null
-  return { id, ...botFields(input, 'Manager', trusted) }
+  // `about`: the one line under its name (parity P9), the web's
+  // Manager::Profile#about_line; the island's composer shows it.
+  const about = cleanText(input.about, MAX_ABOUT)
+  return { id, ...botFields(input, 'Manager', trusted), ...(about ? { about } : {}) }
 }
 
 function validSeat (input, trusted = false) {
