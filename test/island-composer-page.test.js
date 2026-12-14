@@ -546,7 +546,11 @@ pageTest('a file dropped or an image pasted on the composer is read and handed t
     document.querySelector('[data-role="input"]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: paste, bubbles: true, cancelable: true }))
   })
   await page.clock.runFor(100)
-  assert.deepEqual(await calls(page, 'stageFiles'), [['stageFiles', [['notes.txt', 'text/plain', 3]]], ['stageFiles', [['pasted-image.png', 'image/png', 2]]]])
+  const staged = await calls(page, 'stageFiles')
+  assert.deepEqual(staged[0], ['stageFiles', [['notes.txt', 'text/plain', 3]]])
+  // A pasted screenshot is named like the web's (Grok parity P10): pasted-<time>.png.
+  assert.match(staged[1][1][0][0], /^pasted-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.png$/)
+  assert.deepEqual(staged[1][1][0].slice(1), ['image/png', 2])
 })
 
 // The Manager's action tags (chat-directives.js): even when main hands the

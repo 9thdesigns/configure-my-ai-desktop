@@ -207,18 +207,34 @@
     return nodes
   }
 
+  // A pasted screenshot often has no filename: the web's name for it
+  // (configure-my-ai lib/file_drop.js namePasted, Grok parity P10),
+  // "pasted-2026-12-14T09-50-11.png".
+  function pastedName (type, date = new Date()) {
+    const ext = (type && String(type).split('/')[1]) || 'png'
+    return `pasted-${date.toISOString().replace(/[:.]/g, '-').slice(0, 19)}.${ext}`
+  }
+
+  // The files on a paste (screenshots and copied files arrive as file
+  // items, not text); [] for plain text, which the field keeps.
+  function pastedFiles (clipboardData) {
+    const items = clipboardData && clipboardData.items
+    if (items && items.length) return Array.from(items).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean)
+    return Array.from((clipboardData && clipboardData.files) || [])
+  }
+
   // Files from a drop or a paste, read in the page: [{ name, type, data
   // (Uint8Array) }], with the ones over the size limit named but not read.
   async function readFiles (fileList, limits = LIMITS) {
     const out = []
     for (const file of Array.from(fileList || [])) {
       if (!file || typeof file.arrayBuffer !== 'function') continue
-      const name = file.name || (String(file.type).startsWith('image/') ? `pasted-image.${(file.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}` : 'file')
+      const name = file.name || pastedName(file.type)
       if (file.size > limits.maxFileBytes || file.size <= 0) { out.push({ name, type: file.type, size: file.size, data: null }); continue }
       out.push({ name, type: file.type, size: file.size, data: new Uint8Array(await file.arrayBuffer()) })
     }
     return out
   }
 
-  return { LIMITS, IMAGE_TYPES, limitsFrom, baseName, mimeFor, isImage, formatSize, admit, typeLabel, attachmentNodes, trayNodes, readFiles }
+  return { LIMITS, IMAGE_TYPES, limitsFrom, baseName, mimeFor, isImage, formatSize, admit, typeLabel, attachmentNodes, trayNodes, readFiles, pastedName, pastedFiles }
 })

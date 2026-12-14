@@ -1417,37 +1417,55 @@
     attachEl.replaceChildren(...nodes)
   }
 
-  // --- Drop and paste files on the composer ----------------------------------
-  // Read here (a pasted picture has no file anywhere else), sent to main,
-  // which stages them within the limits and shows the tray.
-  const composeEl = $('[data-role="compose"]')
+  // --- Drop and paste files (Grok parity P10) ----------------------------------
+  // The web's one way in (configure-my-ai lib/file_drop.js): files dragged
+  // anywhere over the island light the whole of it with an 8% blue tint
+  // that says "Drop to attach" (depth-counted, so crossing the bubbles never
+  // flickers it off); dropped on the pill, the composer opens and takes
+  // them. A pasted screenshot is named like the web's
+  // ("pasted-<time>.png"); plain text pastes as text. Files are read here
+  // (a pasted picture has no file anywhere else) and sent to main, which
+  // stages them within the limits (5 files, 20 MB each) and shows the tray.
   const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes('Files')
+  let dropWaiting = null // files dropped on the pill, for when the composer opens
   async function stageFrom (fileList) {
     if (!att || typeof api.stageFiles !== 'function' || !fileList || !fileList.length) return
     const files = await att.readFiles(fileList, att.LIMITS).catch(() => [])
-    if (files.length) await Promise.resolve(api.stageFiles(files)).catch(() => {})
+    if (!files.length) return
+    if (layout.composing) return Promise.resolve(api.stageFiles(files)).catch(() => {})
+    // On the pill: open the composer, then stage (onLayout below).
+    dropWaiting = { files, until: Date.now() + 3000 }
+    api.compose()
   }
-  if (composeEl) {
-    let depth = 0
-    composeEl.addEventListener('dragenter', (event) => { if (!hasFiles(event)) return; event.preventDefault(); depth++; composeEl.classList.add('is-drop-target') })
-    composeEl.addEventListener('dragover', (event) => { if (!hasFiles(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy' })
-    composeEl.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) composeEl.classList.remove('is-drop-target') })
-    composeEl.addEventListener('drop', (event) => {
-      if (!hasFiles(event)) return
-      event.preventDefault()
-      depth = 0
-      composeEl.classList.remove('is-drop-target')
-      stageFrom(event.dataTransfer.files)
-    })
+  function stageWaiting () {
+    const w = dropWaiting
+    if (!w || !layout.composing) return
+    dropWaiting = null
+    if (Date.now() <= w.until) Promise.resolve(api.stageFiles(w.files)).catch(() => {})
   }
+  const dropOverlay = el('div', 'file-drop-overlay')
+  dropOverlay.setAttribute('aria-hidden', 'true')
+  dropOverlay.append(el('span', 'file-drop-overlay__label', 'Drop to attach'))
+  ;(island.querySelector('.island-clip') || island).append(dropOverlay)
+  let dropDepth = 0
+  const dropOn = (on) => dropOverlay.classList.toggle('is-on', on)
+  island.addEventListener('dragenter', (event) => { if (!hasFiles(event) || !att) return; event.preventDefault(); dropDepth++; dropOn(true) })
+  island.addEventListener('dragover', (event) => { if (!hasFiles(event) || !att) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy' })
+  island.addEventListener('dragleave', (event) => { if (!hasFiles(event)) return; dropDepth = Math.max(0, dropDepth - 1); if (!dropDepth) dropOn(false) })
+  island.addEventListener('drop', (event) => {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    dropDepth = 0
+    dropOn(false)
+    stageFrom(event.dataTransfer.files)
+  })
   // A file dropped anywhere else is not a navigation.
   document.addEventListener('dragover', (event) => { if (hasFiles(event)) event.preventDefault() })
-  document.addEventListener('drop', (event) => { if (hasFiles(event)) event.preventDefault() })
+  document.addEventListener('drop', (event) => { if (hasFiles(event)) { event.preventDefault(); dropDepth = 0; dropOn(false) } })
   composeEls.input.addEventListener('paste', (event) => {
-    const files = event.clipboardData?.files
-    if (!files || !files.length) return
-    // Pictures and files go to the tray; text on the clipboard still pastes.
-    if (!event.clipboardData.getData('text/plain')) event.preventDefault()
+    const files = att ? att.pastedFiles(event.clipboardData) : []
+    if (!files.length) return
+    event.preventDefault()
     stageFrom(files)
   })
 
@@ -1774,6 +1792,8 @@
     }
     refresh()
     reportHeight()
+    // Files dropped on the pill go in once the composer is open.
+    if (next.composing === true) stageWaiting()
   })
 
   api.ready()
