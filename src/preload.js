@@ -58,6 +58,14 @@ if (info && info.chromeless && onAppOrigin()) {
     // as the updater calls above.
     reloadForWebUpdate: () => ipcRenderer.invoke('cfa:web-refresh'),
     relaunch: () => ipcRenderer.invoke('cfa:relaunch'),
+    // Live voice chat (the site's voice_chat_controller.js): request() asks
+    // the OS for the microphone first → { granted, status }; openSettings()
+    // opens the OS microphone pane (main: cfa:mic-request / cfa:mic-settings,
+    // src/microphone.js).
+    microphone: {
+      request: () => ipcRenderer.invoke('cfa:mic-request'),
+      openSettings: () => ipcRenderer.invoke('cfa:mic-settings'),
+    },
     // The window's own chrome in the page's colours: { background, symbol }
     // as "#rrggbb" — the band behind the Windows / Linux caption buttons and
     // the window background (the site's desktop_chrome_controller; main
