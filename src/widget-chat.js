@@ -313,7 +313,9 @@ function runningWorkFrom (input) {
   if (!Array.isArray(list)) return []
   return list.slice(0, MAX_RUNNING).map((item) => {
     const id = item && typeof item === 'object' ? validId(item.id) : null
-    return id ? { id, title: cleanText(item.title, MAX_WORK_TITLE) } : null
+    // `stoppable` (Grok parity P6): the item has its own Stop, so "Stop
+    // all work" may stop it (widget-feed.js stopWork).
+    return id ? { id, title: cleanText(item.title, MAX_WORK_TITLE), ...(item.stoppable === true ? { stoppable: true } : {}) } : null
   }).filter(Boolean)
 }
 

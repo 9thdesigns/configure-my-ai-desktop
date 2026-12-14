@@ -42,6 +42,10 @@ contextBridge.exposeInMainWorld('cmaIsland', {
   linkPreview: (url) => ipcRenderer.invoke('cma-island:link-preview', String(url)),
   // The composer's "/" menu: { skills, bots, actions } or null (slash-menu.js).
   composerMenu: () => ipcRenderer.invoke('cma-island:composer-menu'),
+  // Grok parity P6: "Stop reply" (true when it stopped) and "Stop all
+  // work" ({ ok, stopped }); main holds the ids.
+  stopReply: () => ipcRenderer.invoke('cma-island:stop-reply'),
+  stopAll: () => ipcRenderer.invoke('cma-island:stop-all'),
   // A reply's action card, by its id only (main looks up the url).
   openAction: (actionId) => ipcRenderer.send('cma-island:open-action', String(actionId)),
   voiceMemo: (messageId) => ipcRenderer.invoke('cma-island:voice-memo', String(messageId)),

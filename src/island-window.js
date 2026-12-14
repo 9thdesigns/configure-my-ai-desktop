@@ -1666,6 +1666,35 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
       return result.error ? { ok: false, error: result.error } : { ok: true }
     })
 
+    // Grok parity P6. "Stop reply" (the square in Send's place, or Esc in
+    // the field): only the reply being written; the running work goes on.
+    // Answers true when the server took it. The live line settles as it is.
+    handle('cma-island:stop-reply', async () => {
+      if (!awaiting && !(liveReply && liveReply.streaming === true)) return false
+      const result = await feed?.stopReply?.(composer.MANAGER_ID, { conversationId: managerConversation?.conversation_id })?.catch(() => null)
+      if (!result || result.error) return false
+      replyStream.stop()
+      stopReplyPoll()
+      awaiting = false
+      if (liveReply && liveReply.streaming === true) liveReply = { ...liveReply, streaming: false }
+      if (result.conversation && !managerFresh) managerConversation = result.conversation
+      pushComposer()
+      return true
+    })
+    // "Stop all work": each running item main was told is stoppable, one at
+    // a time (the page sends no ids). Answers { ok, stopped }.
+    handle('cma-island:stop-all', async () => {
+      const items = composer.stoppableWork(managerConversation)
+      let stopped = 0
+      for (const item of items) {
+        const result = await feed?.stopWork?.(composer.MANAGER_ID, item.id, { conversationId: managerConversation?.conversation_id })?.catch(() => null)
+        if (result && !result.error) stopped++
+        if (result?.conversation && !managerFresh) managerConversation = result.conversation
+      }
+      pushComposer()
+      return { ok: stopped === items.length, stopped }
+    })
+
     // A row in the composer's Tasks list. The page sends only the id; the
     // url is the validated state's, never the renderer's.
     on('cma-island:open-task', (s, taskId) => {
