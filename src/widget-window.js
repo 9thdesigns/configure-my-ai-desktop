@@ -411,7 +411,7 @@ const DRAG_TICK_MS = 16
 const TRIM_DELAY_MS = 700
 const CLOSE_MS = 320
 
-function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, openLink = () => {}, copyText = () => {}, fetchAudio = async () => null, noticeActions = async () => null, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, cableLive = () => false, onSent = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
+function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, switchWorkspace = () => {}, logos = null, positionFile, avatarCss = null, chatCss = null, screenShare = null, openScreenSettings = () => {}, openLink = () => {}, copyText = () => {}, fetchAudio = async () => null, fetchLinkPreview = async () => null, noticeActions = async () => null, haptics = null, onResponseArrived = () => {}, onOpenChange = () => {}, cableLive = () => false, onSent = () => {}, platform = process.platform, env = process.env, electron = require('electron'), timers = { setTimeout, clearTimeout, setInterval, clearInterval }, clock = Date.now }) {
   const { BrowserWindow, screen, session } = electron
   // Files staged for a chat's next message (drop, paste), by bot: the bytes
   // stay here (staged-files.js); dropped with the chat, like a screenshot.
@@ -1362,6 +1362,12 @@ function createWidgetController ({ store, prefs, feed, getMainWindow, openBot, s
     })
     ipcMain.on('cma-widget:open-link', (event, url) => {
       if (fromWidget(event) && typeof url === 'string' && url.length < 4096 && /^(https?:\/\/|mailto:)/i.test(url)) openLink(url)
+    })
+    // A link's preview card (link-previews.js): main asks our server
+    // (link-preview-fetch.js); the page gets { status, data } or null.
+    ipcMain.handle('cma-widget:link-preview', async (event, url) => {
+      if (!fromWidget(event) || typeof url !== 'string' || url.length > 2048 || !/^https?:\/\//i.test(url)) return null
+      return fetchLinkPreview(url).catch(() => null)
     })
     ipcMain.on('cma-widget:copy', (event, text) => {
       if (fromWidget(event) && typeof text === 'string') copyText(text.slice(0, 200_000))
