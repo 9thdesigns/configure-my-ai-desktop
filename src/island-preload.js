@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('cmaIsland', {
   // A message's attachment, a link in a reply, Copy on a code block.
   openAttachment: (url) => ipcRenderer.send('cma-island:open-attachment', String(url)),
   openLink: (url) => ipcRenderer.send('cma-island:open-link', String(url)),
+  // A link's preview card: { status, data } or null (link-previews.js).
+  linkPreview: (url) => ipcRenderer.invoke('cma-island:link-preview', String(url)),
   // A reply's action card, by its id only (main looks up the url).
   openAction: (actionId) => ipcRenderer.send('cma-island:open-action', String(actionId)),
   voiceMemo: (messageId) => ipcRenderer.invoke('cma-island:voice-memo', String(messageId)),

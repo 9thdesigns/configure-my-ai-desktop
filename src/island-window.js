@@ -369,7 +369,7 @@ const sameBounds = (a, b) => Boolean(a && b) && a.x === b.x && a.y === b.y && a.
 //   copyText(t)   — Copy on a code block or table
 //   showInFolder(p), openScreenSettings()
 //   localTools()  — "Allow Bots to Ask to Use This Computer" is on
-function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, fetchAudio = async () => null, runtimeSignIn = async () => null, noticeActions = null, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
+function createIslandController ({ store, prefs, feed, getMainWindow, openBot, openApp = () => {}, avatarCss = null, chatCss = null, screenShare = null, recorder = null, pickFile = async () => null, statFile = () => null, readFile = async () => null, openLink = () => {}, fetchAudio = async () => null, fetchLinkPreview = async () => null, runtimeSignIn = async () => null, noticeActions = null, copyText = () => {}, showInFolder = () => {}, openScreenSettings = () => {}, localTools = () => true, haptics = null, onSent = () => {}, platform = process.platform, env = process.env, devOverrides = false, electron = require('electron') }) {
   const { BrowserWindow, screen, session, globalShortcut } = electron
 
   // --- Shared across every display's island ---------------------------------------
@@ -1533,6 +1533,12 @@ function createIslandController ({ store, prefs, feed, getMainWindow, openBot, o
     // and Copy on a code block or table.
     on('cma-island:open-attachment', (_s, url) => { if (typeof url === 'string' && isAppAssetUrl(url)) openLink(url) })
     on('cma-island:open-link', (_s, url) => { if (typeof url === 'string' && /^(https?:\/\/|mailto:)/i.test(url) && url.length < 4096) openLink(url) })
+    // A link's preview card (link-previews.js): main asks our server
+    // (link-preview-fetch.js); the page gets { status, data } or null.
+    handle('cma-island:link-preview', async (_s, url) => {
+      if (typeof url !== 'string' || url.length > 2048 || !/^https?:\/\//i.test(url)) return null
+      return fetchLinkPreview(url).catch(() => null)
+    })
     on('cma-island:copy', (_s, text) => { if (typeof text === 'string') copyText(text.slice(0, 200_000)) })
 
     // The pill's click while recording: stop.
