@@ -817,3 +817,54 @@ button { font: inherit; color: inherit; cursor: pointer; }
 a[href], summary, select, label[for], [role="button"], [role="link"], [role="menuitem"],
 [role="option"], [role="tab"], [data-action], input[type="checkbox"], input[type="radio"], input[type="file"] { cursor: pointer; }
 button:disabled, [disabled], [aria-disabled="true"], [data-action][aria-disabled="true"] { cursor: default; }
+
+/* --- The composer's "/" menu (slash-menu.js, Grok parity P1) --------------
+   The web's sizes: 320px wide, 36px rows, scrolling after 8; Skills, Bots
+   and Actions under quiet section titles. Opens in 120ms (opacity and
+   4px), closes in 90ms; above the field, or below it when there is less
+   than 200px above. The picked skill or action is a 24px chip at the start
+   of the field, sent as plain words. */
+.slash-menu {
+  width: 320px;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+.slash-menu[data-direction="down"] { transform: translateY(-4px); }
+.slash-menu.is-open { opacity: 1; transform: none; }
+.slash-menu.is-closing { opacity: 0; transition-duration: 90ms; }
+.slash-section { padding: 6px 10px 2px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
+.slash-item { height: 36px; cursor: pointer; }
+.slash-item.is-active { background: rgba(255, 255, 255, 0.1); }
+.slash-icon { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: rgba(255, 255, 255, 0.08); color: var(--muted); font-size: 11px; font-weight: 700; }
+.slash-hint { flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.slash-empty { padding: 8px 10px; color: var(--muted); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .slash-menu, .slash-menu.is-closing { transition: none; transform: none; }
+}
+:root[data-motion="reduce"] .slash-menu { transition: none; transform: none; }
+
+.composer-chip {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  margin: calc((var(--composer-row) - 24px) / 2) 0 0 6px;
+  padding: 0 2px 0 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--md-link, #8fb3ff) 18%, transparent);
+  color: var(--md-link, #8fb3ff);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.composer-chip[hidden] { display: none; }
+.composer-chip-x { width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; font: inherit; font-size: 14px; line-height: 1; cursor: pointer; opacity: 0.75; }
+.composer-chip-x:hover { opacity: 1; background: rgba(255, 255, 255, 0.1); }
+.composer-chip-x:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 1px; }

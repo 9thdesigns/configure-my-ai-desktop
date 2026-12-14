@@ -44,10 +44,12 @@ const { createAppIconController, createElectronRenderer, createElectronApplier }
 const { createAgentInstaller } = require('./agent-installer')
 const { createAudioFetcher } = require('./voice-memo-audio')
 const { createLinkPreviewFetcher } = require('./link-preview-fetch')
+const { createComposerMenuFetcher } = require('./composer-menu')
 const { createNoticeActions } = require('./provider-notice')
 const { conversationFrom } = require('./widget-chat')
 const { createAgentSetup, setupLinkIn, PROTOCOL: SETUP_PROTOCOL, DEVICES_PATH } = require('./agent-setup')
 const { createElectronScreenShare, openScreenSettings } = require('./screen-share-main')
+const { createAppScreenshot } = require('./app-screenshot')
 const { createAreaSelect } = require('./area-select')
 const { createHaptics } = require('./haptics')
 const { createAmbient } = require('./ambient')
@@ -1000,6 +1002,42 @@ function startWidgetFeedAndTray () {
     selectArea: (() => { const areas = createAreaSelect(); return (image) => areas.select(image) })(),
   })
 
+  // "Take a screenshot" in the app window's "+" menu (the site's
+  // pill_composer, through cmaiDesktop.captureScreen): the same broker and
+  // consent as above (src/app-screenshot.js). Off, the switch is asked
+  // about first; the app window stays out of the shot.
+  const captureForApp = createAppScreenshot({
+    screenShare,
+    isEnabled: () => prefs.get().shareScreen === true,
+    enable: () => prefs.set({ shareScreen: true }),
+    confirm: async () => {
+      const { response } = await dialog.showMessageBox(mainWindow || undefined, {
+        type: 'question',
+        buttons: ['Turn On and Take Screenshot', 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        message: 'Let Manager see your screen?',
+        detail: 'Configure My AI only captures your screen when you ask, and adds it to this message. You can turn this off any time in the menu bar or the app menu.',
+      })
+      return response === 0
+    },
+    protect: async (fn) => {
+      const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+      try { win?.setContentProtection(true) } catch {}
+      try { return await fn() } finally { try { if (win && !win.isDestroyed()) win.setContentProtection(false) } catch {} }
+    },
+    notify: async (refusal) => {
+      const { response } = await dialog.showMessageBox(mainWindow || undefined, { type: 'info', buttons: ['Open System Settings', 'Cancel'], defaultId: 0, cancelId: 1, message: 'Screen Recording is off for Configure My AI', detail: refusal.message || '' })
+      return response === 0
+    },
+    openSettings: () => openScreenSettings(),
+  })
+  // Only the app's own frame may ask (the same gate as cfa:mic-request).
+  ipcMain.handle('cfa:capture-screen', (event) => {
+    if (!senderAllowed((event.senderFrame && event.senderFrame.url) || event.sender.getURL())) return null
+    return captureForApp().catch(() => null)
+  })
+
   // The island's Record screen and Voice note (src/recorder.js): saved to
   // ~/Movies/Configure My AI, kept on this computer.
   recorder = createRecorder({
@@ -1020,6 +1058,9 @@ function startWidgetFeedAndTray () {
   // A link's preview card under a bubble (src/link-previews.js), asked of
   // our server on the same signed-in session.
   const fetchLinkPreview = createLinkPreviewFetcher({ request: electronRequest })
+  // The island composer's "/" menu (src/slash-menu.js): GET /composer/menu
+  // on the same session, kept for a minute.
+  const fetchComposerMenu = createComposerMenuFetcher({ request: electronRequest })
   // "Sign in again" on a Manager reply's notice (src/runtime-sign-in.js).
   const runtimeSignIn = createRuntimeSignIn({
     agent: agentInstaller,
@@ -1075,6 +1116,7 @@ function startWidgetFeedAndTray () {
   island = createIslandController({
     fetchAudio,
     fetchLinkPreview,
+    fetchComposerMenu,
     noticeActions,
     runtimeSignIn,
     store: widgetStore,
