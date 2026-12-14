@@ -52,6 +52,7 @@ const { createAreaSelect } = require('./area-select')
 const { createHaptics } = require('./haptics')
 const { createAmbient } = require('./ambient')
 const { createRecorder, FOLDER: RECORDINGS_FOLDER, recordingPermission } = require('./recorder')
+const { createMicrophone } = require('./microphone')
 
 // Height of the strip at the top of the window that the user drags it by, and
 // of the Windows caption-button overlay drawn into it. The page reserves this
@@ -591,6 +592,20 @@ function registerIpc () {
     }
     event.sender.reloadIgnoringCache()
     return true
+  })
+
+  // The site's live voice chat (cmaiDesktop.microphone, src/microphone.js):
+  // ask the OS for the microphone before the page calls getUserMedia, and
+  // open the OS microphone pane from the overlay's Settings link. Only the
+  // app's own frame may ask.
+  const microphone = createMicrophone({ systemPreferences, openExternal: (url) => shell.openExternal(url) })
+  ipcMain.handle('cfa:mic-request', (event) => {
+    if (!fromAppFrame(event)) return { granted: false, status: 'denied' }
+    return microphone.request()
+  })
+  ipcMain.handle('cfa:mic-settings', (event) => {
+    if (!fromAppFrame(event)) return false
+    return microphone.openSettings()
   })
 
   // The page's last resort, behind its "Restart required" card: a refresh
