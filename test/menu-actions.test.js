@@ -65,3 +65,22 @@ test('the page scripts only report handled when they acted', () => {
   assert.match(PAGE_BACK_SCRIPT, /el\.click\(\)/)
   assert.match(homeVisitScript('/home'), /window\.Turbo\.visit\("\/home"\)/)
 })
+
+test('New Bot and New Chat click the web rail\'s own items first', async () => {
+  const { newBot, newChat, pageClickScript, NEW_BOT_SELECTOR, NEW_CHAT_SELECTOR } = require('../src/menu-actions')
+  const wc = fakeContents({ handled: true })
+  assert.equal(await newBot(wc, 'https://configuremyai.com'), true)
+  assert.equal(await newChat(wc, 'https://configuremyai.com'), true)
+  assert.deepEqual(wc.calls.scripts, [pageClickScript(NEW_BOT_SELECTOR), pageClickScript(NEW_CHAT_SELECTOR)])
+  assert.deepEqual(wc.calls.loads, [])
+  assert.equal(NEW_BOT_SELECTOR, '[data-cmai-new-bot]')
+  assert.equal(NEW_CHAT_SELECTOR, '[data-cmai-new-chat]')
+})
+
+test('with no item on the page, New Bot and New Chat load the pages', async () => {
+  const { newBot, newChat } = require('../src/menu-actions')
+  const wc = fakeContents({ handled: false })
+  await newBot(wc, 'https://configuremyai.com')
+  await newChat(wc, 'https://configuremyai.com')
+  assert.deepEqual(wc.calls.loads, ['https://configuremyai.com/autopilot/bots/new', 'https://configuremyai.com/chats/new'])
+})

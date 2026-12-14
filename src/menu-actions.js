@@ -83,4 +83,31 @@ function goHome (contents, homeUrl, appUrl) {
   return runInPage(contents, homeVisitScript(path), load)
 }
 
-module.exports = { PAGE_BACK_SELECTOR, PAGE_BACK_SCRIPT, homeVisitScript, homePathFor, runInPage, goBack, goHome }
+// New bot (Cmd/Ctrl+N) and New chat (Shift+Cmd/Ctrl+N): the same items the
+// web rail's + menu wires to those keys (data-cmai-new-bot / -chat, parity
+// P2). Clicking the page's own item opens it the way the page does (the
+// settings modal); with no such item on screen the page itself is loaded.
+const NEW_BOT_SELECTOR = '[data-cmai-new-bot]'
+const NEW_CHAT_SELECTOR = '[data-cmai-new-chat]'
+
+function pageClickScript (selector) {
+  return `(() => {
+  const el = document.querySelector(${JSON.stringify(selector)});
+  if (!el) return false;
+  el.click();
+  return true;
+})()`
+}
+
+function newBot (contents, appUrl) {
+  return runInPage(contents, pageClickScript(NEW_BOT_SELECTOR), () => contents?.loadURL(`${appUrl}/autopilot/bots/new`))
+}
+
+function newChat (contents, appUrl) {
+  return runInPage(contents, pageClickScript(NEW_CHAT_SELECTOR), () => contents?.loadURL(`${appUrl}/chats/new`))
+}
+
+module.exports = {
+  PAGE_BACK_SELECTOR, PAGE_BACK_SCRIPT, homeVisitScript, homePathFor, runInPage, goBack, goHome,
+  NEW_BOT_SELECTOR, NEW_CHAT_SELECTOR, pageClickScript, newBot, newChat,
+}
