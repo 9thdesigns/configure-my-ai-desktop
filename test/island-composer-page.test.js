@@ -384,7 +384,7 @@ pageTest('the card (a question, a preview) opens 420 wide, OpenBot\'s expanded w
   assert.equal(Math.round((await box(page, '#island')).width), 420)
 })
 
-pageTest('a streaming reply is shown as it arrives: one line that grows in place, no typing it out, no flicker', async (page) => {
+pageTest('a streaming reply comes in word by word within 600ms (Parity P12): one line that grows in place, never re-typed, no flicker', async (page) => {
   await open(page)
   await page.clock.runFor(1500)
   const sent = { body: 'Plan my week' }
@@ -392,11 +392,16 @@ pageTest('a streaming reply is shown as it arrives: one line that grows in place
   await push(null)
   assert.equal(await page.locator('.compose-typing').count(), 1, 'dots until the first beat')
   await push({ id: '9', body: 'On it.', streaming: true })
-  // At once: no reveal frames to wait for.
-  assert.equal(await page.locator('.compose-line.is-reply').textContent(), 'On it.')
   assert.equal(await page.locator('.compose-typing').count(), 0)
+  // The beat's words come in (reply-reveal.js): all there within 600ms.
+  await page.clock.runFor(650)
+  assert.equal(await page.locator('.compose-line.is-reply').textContent(), 'On it.')
   await page.evaluate(() => { window.__line = document.querySelector('.compose-line.is-reply') })
   await push({ id: '9', body: 'On it.\n\nDone.', streaming: true })
+  // The next beat carries on from where the reveal was: never back to empty.
+  await page.clock.runFor(32)
+  assert.match(await page.locator('.compose-line.is-reply').textContent(), /^On it\./)
+  await page.clock.runFor(650)
   assert.equal(await page.locator('.compose-line.is-reply').textContent(), 'On it.\n\nDone.')
   assert.equal(await page.evaluate(() => window.__line === document.querySelector('.compose-line.is-reply')), true, 'the same element, grown')
   assert.equal(await page.locator('.compose-line.is-reply[data-streaming]').count(), 1)
@@ -529,6 +534,7 @@ pageTest('markdown replies: bold, lists, a code block with Copy, a table that sc
   assert.equal(await page.locator('[data-role="send"]').isDisabled(), false)
   // Streaming: a reply cut off inside a fence is a code block, not raw backticks.
   await page.evaluate((c) => window.__cma.composer({ ...c, sent: { body: 'More' }, reply: { id: 'r9', body: 'Try:\n\n```py\nprint(1)', streaming: true } }), COMPOSER)
+  await page.clock.runFor(700) // its words come in (reply-reveal.js)
   assert.equal(await page.locator('.compose-line.is-reply .md-codeblock[data-open] code').textContent(), 'print(1)')
   assert.doesNotMatch(await page.locator('.compose-line.is-reply').textContent(), /```/)
 })
@@ -604,7 +610,8 @@ pageTest('action cards: under the reply, after its words; Open sends the id; non
   await page.clock.runFor(50)
   assert.equal(await page.locator('.compose-line.is-reply .action-card').count(), 0)
   await push({ id: 's1', body: 'The Trading Bot is ready.', streaming: false, actions: [card] })
-  await page.clock.runFor(50)
+  // The last words come in on the settle's quick catch-up (≤250ms), then the cards.
+  await page.clock.runFor(300)
   assert.equal(await page.locator('.compose-line.is-reply .action-card').count(), 1)
   assert.equal(await page.locator('.compose-line.is-reply').evaluate((n) => n.firstChild.textContent), 'The Trading Bot is ready.')
   // A whole reply, typed in: the card comes once the words are all there.
@@ -639,7 +646,7 @@ pageTest('notice: one quiet line under the reply, "Sign in again" sends the mess
   await page.clock.runFor(50)
   assert.equal(await page.locator('.compose-line.is-reply .msg-notice').count(), 0)
   await push({ id: 's1', body: 'Answering here instead.', streaming: false, notice })
-  await page.clock.runFor(50)
+  await page.clock.runFor(300)
   assert.equal(await page.locator('.compose-line.is-reply .notice-action').textContent(), 'Sign in again')
 })
 
