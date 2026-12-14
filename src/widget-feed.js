@@ -177,6 +177,24 @@ function createWidgetFeed ({ store, request, stream = null, onStream = () => {},
     return message ? { attachment_error: refused, attachment_message: message } : { attachment_error: refused }
   }
 
+  async function stopWrite (botId, tail, conversationId) {
+    const id = validId(botId)
+    if (!id) return null
+    const pinned = validId(conversationId)
+    const res = await write('POST', `/desktop/widget/bots/${encodeURIComponent(id)}/${tail}`, pinned ? { conversation_id: pinned } : {})
+    refresh().catch(() => {})
+    const body = res.json && typeof res.json === 'object' ? res.json : null
+    if (res.status >= 200 && res.status < 300) {
+      const conversation = conversationFrom(body, id)
+      return conversation ? { conversation } : null
+    }
+    if (res.status === 404 || res.status === 422) {
+      const error = (body && typeof body.error === 'string' ? body.error : '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300)
+      return { error: error || 'That couldn’t be stopped.' }
+    }
+    return null
+  }
+
   return {
     refresh,
     isSignedIn: () => signedIn,
@@ -286,6 +304,18 @@ function createWidgetFeed ({ store, request, stream = null, onStream = () => {},
         return { error: error || 'That couldn’t be resumed.', ...(conversation ? { conversation } : {}) }
       }
       return null
+    },
+
+    // Grok parity P6. "Stop reply": POST /desktop/widget/bots/:id/stop stops
+    // only the reply being written; "Stop all work" stops each running_work
+    // item that says it is stoppable, one POST .../pieces/:piece_id/stop at
+    // a time, so what stops is exactly what the person was shown. Both
+    // answer { conversation } (the fresh one), { error } on a refusal, or
+    // null when the server couldn't be reached.
+    stopReply: (botId, { conversationId = null } = {}) => stopWrite(botId, 'stop', conversationId),
+    stopWork (botId, pieceId, { conversationId = null } = {}) {
+      const piece = validId(pieceId)
+      return piece ? stopWrite(botId, `pieces/${encodeURIComponent(piece)}/stop`, conversationId) : Promise.resolve(null)
     },
 
     // One of a recovery card's actions (provider-notice.js): POST
