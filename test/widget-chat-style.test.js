@@ -232,7 +232,7 @@ pageTest('placeholder, reduced motion: one still, fitted line with "…"; no typ
   assert.deepEqual(await frame(page), first, 'it never changes')
 })
 
-pageTest('bubbles (Grok Bot): 4px in a run, 16px between runs, 6px joined corners on the speaker\'s side only, 15/22, 7px 12px', async (page) => {
+pageTest('bubbles (Grok Bot): 4px in a run, 16px between runs, 6px joined corners on the speaker\'s side only, 15/24, 7px 12px', async (page) => {
   await openChat(page)
   const sel = (id) => `[data-message-id="${id}"]`
   assert.equal(await gap(page, sel('a'), sel('b')), 4, 'same sender: --bubble-gap-same')
@@ -245,8 +245,8 @@ pageTest('bubbles (Grok Bot): 4px in a run, 16px between runs, 6px joined corner
   assert.deepEqual(Object.values(await style(page, sel('d'), corners)), ['6px', '18px', '18px', '18px'])
   const font = await style(page, sel('c'), ['font-family', 'font-size', 'line-height', 'font-weight', 'padding-top', 'padding-left'])
   assert.match(font['font-family'], /^Inter/)
-  assert.deepEqual([font['font-size'], font['line-height'], font['font-weight'], font['padding-top'], font['padding-left']], ['15px', '22px', '400', '7px', '12px'])
-  assert.equal(Math.round((await box(page, sel('c'))).height), 36, 'a one-line bubble is 36px tall')
+  assert.deepEqual([font['font-size'], font['line-height'], font['font-weight'], font['padding-top'], font['padding-left']], ['15px', '24px', '400', '7px', '12px'])
+  assert.equal(Math.round((await box(page, sel('c'))).height), 38, 'a one-line bubble is 38px tall')
 })
 
 pageTest('no tails: no ::after on any bubble, no margin for one, the bubble against the column edge', async (page) => {
@@ -279,10 +279,10 @@ pageTest('max width: min(80%, 560px, 100% - 82px) for every bubble', async (page
   for (const id of ['a', 'b']) assert.ok(Math.abs((await box(page, `[data-message-id="${id}"]`)).width - want) <= 1, `${id}: ${want}`)
 })
 
-pageTest('one or two characters: a round 36px bubble; emoji alone: no bubble, 32/38', async (page) => {
+pageTest('one or two characters: a round 38px bubble; emoji alone: no bubble, 32/38', async (page) => {
   await openChat(page, conv([msg('a', 'user', 0, 'ok'), msg('b', 'assistant', 1, '👍')]))
   const a = await box(page, '[data-message-id="a"]')
-  assert.ok(a.width >= 36 && Math.round(a.height) === 36)
+  assert.ok(a.width >= 38 && Math.round(a.height) === 38)
   assert.equal((await style(page, '[data-message-id="a"]', ['text-align']))['text-align'], 'center')
   const e = await style(page, '[data-message-id="b"]', ['background-color', 'font-size', 'line-height', 'padding-top'])
   assert.deepEqual(e, { 'background-color': 'rgba(0, 0, 0, 0)', 'font-size': '32px', 'line-height': '38px', 'padding-top': '0px' })
