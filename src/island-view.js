@@ -1035,6 +1035,48 @@
   }
   composeEls.tasks.addEventListener('click', () => setTasksOpen(!tasksOpen))
 
+  // Grok parity P6: "Stop all work" — a quiet text button while the
+  // Manager's thread has running items with their own Stop, confirmed in
+  // place: "Stop 3 running tasks?" Stop / Keep going (focus on Keep going).
+  // Main stops each one it was shown (cma-island:stop-all); the reply being
+  // written is Stop reply's.
+  const stopAllEl = el('div', 'compose-row compose-stopall')
+  stopAllEl.hidden = true
+  composeEls.interrupted.after(stopAllEl)
+  let stopAllCount = 0
+  let stopAllAsking = false
+  let stopAllBusy = false
+  function renderStopAll (count) {
+    const n = Number(count) > 0 && typeof api.stopAll === 'function' ? Number(count) : 0
+    if (!n) stopAllAsking = false
+    const key = `${n}:${stopAllAsking}:${stopAllBusy}`
+    if (stopAllEl.dataset.key === key) return
+    stopAllEl.dataset.key = key
+    stopAllCount = n
+    stopAllEl.hidden = !n
+    if (!n) return stopAllEl.replaceChildren()
+    if (!stopAllAsking) {
+      const b = el('button', 'btn-link compose-stopall-btn', 'Stop all work')
+      b.type = 'button'
+      b.addEventListener('click', () => { stopAllAsking = true; renderStopAll(stopAllCount); stopAllEl.querySelector('[data-keep]')?.focus() })
+      return stopAllEl.replaceChildren(b)
+    }
+    const q = el('span', 'compose-stopall-q', n === 1 ? 'Stop 1 running task?' : `Stop ${n} running tasks?`)
+    const yes = el('button', 'btn-link compose-stopall-btn', 'Stop')
+    yes.type = 'button'
+    yes.disabled = stopAllBusy
+    yes.addEventListener('click', async () => {
+      stopAllBusy = true
+      renderStopAll(stopAllCount)
+      try { await api.stopAll() } catch {} finally { stopAllBusy = false; stopAllAsking = false; renderStopAll(stopAllCount); composeEls.input.focus() }
+    })
+    const keep = el('button', 'btn-link', 'Keep going')
+    keep.type = 'button'
+    keep.dataset.keep = ''
+    keep.addEventListener('click', () => { stopAllAsking = false; renderStopAll(stopAllCount); composeEls.input.focus() })
+    stopAllEl.replaceChildren(q, yes, keep)
+  }
+
   // The typing bubble: a reply bubble with three 6px dots; the words are
   // its label only. Kept across renders while the reply is awaited, so the
   // dots keep their rhythm instead of restarting on every push.
@@ -1136,9 +1178,45 @@
     revealFrame = requestAnimationFrame(step)
   }
 
+  // Grok parity P6: while a reply is on its way or being written, Send is
+  // the same-size square "Stop reply" (tooltip "Stop reply (Esc)"); Esc in
+  // the field does the same. It stops only the reply (main: cma-island:
+  // stop-reply); the running work goes on.
+  const replyRunning = () => Boolean(composerState && (composerState.awaiting || composerState.reply?.streaming === true)) && typeof api.stopReply === 'function'
+  const sendGlyph = [...composeEls.send.childNodes]
+  const stopGlyph = (() => {
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    svg.setAttribute('viewBox', '0 0 16 16')
+    svg.setAttribute('width', '14')
+    svg.setAttribute('height', '14')
+    svg.setAttribute('aria-hidden', 'true')
+    svg.setAttribute('focusable', 'false')
+    const rect = document.createElementNS(ns, 'rect')
+    for (const [k, v] of Object.entries({ x: '3.5', y: '3.5', width: '9', height: '9', rx: '2', fill: 'currentColor' })) rect.setAttribute(k, v)
+    svg.append(rect)
+    return svg
+  })()
+  let stopMode = false
+  let stopping = false
   function updateComposerButtons () {
     const hasText = composeEls.input.value.trim().length > 0 || Boolean(slashChip) || Boolean(composerState?.attachments?.screenshot) || Boolean(composerState?.attachments?.files?.length)
-    composeEls.send.disabled = !hasText || sending || Boolean(composerState?.awaiting)
+    const stop = replyRunning()
+    if (stop !== stopMode) {
+      stopMode = stop
+      const send = composeEls.send
+      send.classList.toggle('is-stop', stop)
+      send.replaceChildren(...(stop ? [stopGlyph] : sendGlyph))
+      send.setAttribute('aria-label', stop ? 'Stop reply' : 'Send')
+      if (stop) { send.title = 'Stop reply (Esc)'; send.dataset.stopReply = '' } else { send.removeAttribute('title'); delete send.dataset.stopReply }
+    }
+    composeEls.send.disabled = stop ? stopping : (!hasText || sending || Boolean(composerState?.awaiting))
+  }
+  async function stopReply () {
+    if (!stopMode || stopping) return
+    stopping = true
+    updateComposerButtons()
+    try { await api.stopReply() } catch {} finally { stopping = false; updateComposerButtons() }
   }
 
   // The state with what was just sent on top, before main has said so: the
@@ -1222,6 +1300,7 @@
     followReply()
     composeEls.sessionReset.disabled = cv.fresh === true && !cv.sent
     renderTasks(cv.running)
+    renderStopAll(cv.stoppable)
     renderAttachments(cv.attachments || {}, cv.revealLabel || 'Show in Folder')
     renderWaiting(cv.waiting)
     updateComposerButtons()
@@ -1258,7 +1337,16 @@
   }
   composeEls.form.addEventListener('submit', (event) => {
     event.preventDefault()
+    if (stopMode) return stopReply()
     sendComposed()
+  })
+  // Esc in the field with a reply running: Stop reply, not close (a menu
+  // that takes Esc first — the "/" menu — keeps it).
+  composeEls.input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.isComposing || !stopMode) return
+    event.preventDefault()
+    event.stopPropagation()
+    stopReply()
   })
   // Enter sends; Shift+Enter starts a new line. The field is one line at
   // rest and grows with its text up to the shared cap (composer.css), and

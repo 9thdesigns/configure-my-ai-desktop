@@ -187,6 +187,13 @@ function replyLine (sent, conversation, live) {
 //   fresh    — "New session" was pressed: the next send starts a new thread
 //   working  — the turn in flight, when the server says ({ steps, model },
 //              text already capped by widget-chat.js); shown under the dots
+// The running_work items with their own Stop (widget-chat.js keeps the flag).
+function stoppableWork (conversation) {
+  const list = conversation && Array.isArray(conversation.running_work) ? conversation.running_work : []
+  return list.filter((w) => w && w.stoppable === true && typeof w.id === 'string')
+}
+const stoppableCount = (conversation) => stoppableWork(conversation).length
+
 function composerView ({ manager, conversation, sent = null, awaiting = false, error = null, live = null, fresh = false }) {
   return {
     manager: manager || { id: MANAGER_ID, name: 'Manager', avatar_url: null, avatar_color: null, avatar_shape: 'rounded' },
@@ -197,6 +204,9 @@ function composerView ({ manager, conversation, sent = null, awaiting = false, e
     error: ['send', 'timeout'].includes(error) ? error : null,
     fresh: Boolean(fresh),
     ...(conversation && conversation.working ? { working: conversation.working } : {}),
+    // Grok parity P6: how many running items "Stop all work" would stop
+    // (the ids stay in main).
+    ...(!fresh && stoppableCount(conversation) ? { stoppable: stoppableCount(conversation) } : {}),
     // Handed-off work that stopped before it finished, with Resume (the
     // page gets the ids and words; main keeps the paths).
     ...(!fresh && conversation && Array.isArray(conversation.interrupted) && conversation.interrupted.length ? { interrupted: rendererInterrupted(conversation.interrupted) } : {}),
@@ -221,4 +231,5 @@ module.exports = {
   movedOn,
   sentElsewhere,
   composerView,
+  stoppableWork,
 }

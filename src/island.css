@@ -900,3 +900,15 @@ button:disabled, [disabled], [aria-disabled="true"], [data-action][aria-disabled
 .island:not(.is-expanded) .file-drop-overlay__label { padding: 2px 10px; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .file-drop-overlay { transition: none; } }
 :root[data-motion="reduce"] .file-drop-overlay { transition: none; }
+
+/* --- Stop (Grok parity P6) -------------------------------------------------
+   "Stop reply" is Send's own 36px circle with a square in it while a reply
+   is on its way. "Stop all work" is a quiet text button under the thread,
+   confirmed in place ("Stop 3 running tasks?" Stop / Keep going). */
+.composer-send.is-stop { cursor: pointer; }
+.compose-stopall { display: flex; align-items: center; gap: 4px; min-height: 28px; color: var(--muted); }
+.compose-stopall[hidden] { display: none; }
+.compose-stopall-q { margin-right: 4px; color: var(--chat-ink); }
+.compose-stopall .btn-link { margin: 0; padding: 4px 6px; min-height: 28px; }
+.compose-stopall .compose-stopall-btn { color: #ff8a8d; }
+.compose-stopall .btn-link:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 2px; }
