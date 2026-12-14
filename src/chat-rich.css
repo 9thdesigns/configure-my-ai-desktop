@@ -110,8 +110,11 @@ button.att-card:hover, .att-thumb:hover { filter: brightness(1.05); }
 /* --- The composer's tray --------------------------------------------------- */
 .attach-tray { display: flex; flex-wrap: wrap; gap: 6px; }
 .attach-tray[hidden] { display: none; }
-.tray-item { position: relative; padding-right: 32px; }
-.tray-thumb { flex: none; width: 30px; height: 30px; border-radius: 8px; object-fit: cover; }
+/* A staged file: the web's one chip (Grok parity P10, attachments.css) —
+   56px, a 40px thumbnail or the extension, the name, the size and ×. */
+.tray-item { position: relative; box-sizing: border-box; min-height: 56px; padding: 7px 32px 7px 7px; }
+.tray-thumb { flex: none; width: 40px; height: 40px; border-radius: 10px; object-fit: cover; }
+.tray-item .att-icon { width: 40px; height: 40px; border-radius: 10px; }
 .tray-x { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 14px; background: none; color: inherit; font-size: 14px; line-height: 1; cursor: pointer; opacity: 0.7; }
 .tray-x:hover { opacity: 1; background: var(--att-icon-bg); }
 .tray-x:focus-visible { outline: 2px solid #8fb3ff; }
