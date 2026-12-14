@@ -66,6 +66,12 @@ if (info && info.chromeless && onAppOrigin()) {
       request: () => ipcRenderer.invoke('cfa:mic-request'),
       openSettings: () => ipcRenderer.invoke('cfa:mic-settings'),
     },
+    // "Take a screenshot" in the composer's "+" menu (the site's
+    // pill_composer): { data (base64), name, type } or null. Main asks the
+    // "Let Manager see your screen" switch and the OS permission first
+    // (cfa:capture-screen, src/app-screenshot.js); nothing is captured
+    // silently.
+    captureScreen: () => ipcRenderer.invoke('cfa:capture-screen'),
     // The window's own chrome in the page's colours: { background, symbol }
     // as "#rrggbb" — the band behind the Windows / Linux caption buttons and
     // the window background (the site's desktop_chrome_controller; main

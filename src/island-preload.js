@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('cmaIsland', {
   openLink: (url) => ipcRenderer.send('cma-island:open-link', String(url)),
   // A link's preview card: { status, data } or null (link-previews.js).
   linkPreview: (url) => ipcRenderer.invoke('cma-island:link-preview', String(url)),
+  // The composer's "/" menu: { skills, bots, actions } or null (slash-menu.js).
+  composerMenu: () => ipcRenderer.invoke('cma-island:composer-menu'),
   // A reply's action card, by its id only (main looks up the url).
   openAction: (actionId) => ipcRenderer.send('cma-island:open-action', String(actionId)),
   voiceMemo: (messageId) => ipcRenderer.invoke('cma-island:voice-memo', String(messageId)),
