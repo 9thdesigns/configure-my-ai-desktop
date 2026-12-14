@@ -27,9 +27,19 @@
   font-display: swap;
   src: url("assets/fonts/Inter-latin-wght.woff2") format("woff2");
 }
+/* The same bundled file under the web's name too: the web app's sheet sets
+   --chat-font-family from its own stack ('Inter Variable', …), and without
+   this face that stack would fall through to the system font. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("assets/fonts/Inter-latin-wght.woff2") format("woff2");
+}
 
 :root {
-  --chat-font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --chat-font-family: "Inter", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --chat-font-size: 14px;
   --chat-line-height: 20px;
   --chat-meta-size: 11px;
@@ -38,13 +48,15 @@
   --chat-ink: var(--ink);
   --chat-muted: var(--muted);
   --chat-line: var(--line);
-  /* The bubble (Grok Bot's chat, exact): 15/22 type, 7px 12px padding (a
-     one-line bubble is 36px tall), 18px corners, joined to 6px on the
+  /* The bubble (Grok Bot's chat): 15/24 type, 7px 12px padding (a
+     one-line bubble is 38px tall), 18px corners, joined to 6px on the
      speaker's side only while a run goes on, no tail. 4px apart in a run,
      16px between runs. Every bubble, rich replies too, at most
      min(80%, 560px, 100% - 82px) wide. */
   --bubble-font: 15px;
-  --bubble-leading: 22px;
+  --bubble-leading: 24px;
+  /* The typing bubble and the working row keep the 22px line (36px tall). */
+  --typing-line-height: 22px;
   --bubble-radius: 18px;
   --bubble-join: 6px;
   --bubble-radius-grouped: var(--bubble-join);
@@ -530,7 +542,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .message.is-user:not(.is-group-end) { border-bottom-right-radius: var(--bubble-join, var(--bubble-radius-grouped)); }
 /* One or two characters: a round 36px bubble, centred. Emoji alone: no
    bubble, 32/38. */
-.message.is-short { min-width: 36px; text-align: center; }
+.message.is-short { min-width: 38px; text-align: center; }
 .message.is-emoji { background: none; box-shadow: none; padding: 0; font-size: 32px; line-height: 38px; }
 .message.is-system {
   align-self: center;
@@ -618,8 +630,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   box-shadow: inset 0 0.5px 0 var(--bubble-spec-reply), inset 0 -0.5px 0 var(--bubble-spec-reply), inset 0 0 0 0.5px var(--bubble-hair);
   animation: typing-in var(--dur-message-in) var(--ease-entrance);
 }
-/* A dot is 6px in a 22px line: the bubble keeps a bubble's height. */
-.typing::before { content: ""; height: var(--bubble-leading); width: 0; margin-right: calc(-1 * var(--typing-dot-gap)); }
+/* A dot is 6px in a 22px line: the typing bubble stays 36px tall. */
+.typing::before { content: ""; height: var(--typing-line-height, 22px); width: 0; margin-right: calc(-1 * var(--typing-dot-gap)); }
 .messages > .typing:first-child { margin-top: 0; }
 .message + .typing, .delivery + .typing { margin-top: var(--bubble-gap-change); }
 .typing i {
@@ -670,7 +682,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   margin-top: var(--bubble-gap-change);
   color: var(--bubble-bot-ink);
   font-size: var(--bubble-font);
-  line-height: var(--bubble-leading);
+  line-height: var(--typing-line-height, 22px);
   transform-origin: 0 50%;
   animation: working-row-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }

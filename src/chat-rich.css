@@ -6,6 +6,10 @@
    widens it past --bubble-max. */
 
 :root {
+  /* Bubble text rhythm: 14px between paragraphs (12px in a narrow window),
+     4px between list items. */
+  --bubble-paragraph-gap: 14px;
+  --bubble-list-gap: 4px;
   --md-code-bg: #1c1c1c0d;
   --md-code-head: #1c1c1c0a;
   --md-rule: #1c1c1c1f;
@@ -14,6 +18,9 @@
   --att-card-line: #1c1c1c1a;
   --att-icon-bg: #1c1c1c14;
   --att-refusal: #c2410c;
+}
+@media (max-width: 479.98px) {
+  :root { --bubble-paragraph-gap: 12px; }
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -42,12 +49,12 @@
 .is-md { white-space: normal; }
 .is-md > :first-child { margin-top: 0; }
 .is-md > :last-child { margin-bottom: 0; }
-.is-md .md-p, .is-md .md-h { margin: 0 0 8px; }
+.is-md .md-p, .is-md .md-h { margin: 0 0 var(--bubble-paragraph-gap); }
 .is-md .md-h { font-weight: 600; }
 .is-md .md-h1 { font-size: 1.1em; }
 .is-md strong { font-weight: 600; }
-.is-md .md-list { margin: 0 0 8px; padding-left: 1.3em; }
-.is-md .md-list li + li { margin-top: 2px; }
+.is-md .md-list { margin: 0 0 var(--bubble-paragraph-gap); padding-left: 1.3em; }
+.is-md .md-list li + li { margin-top: var(--bubble-list-gap); }
 .is-md .md-task { list-style: none; margin-left: -1.3em; }
 .is-md .md-check { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 1.5px solid currentColor; border-radius: 3px; opacity: 0.6; vertical-align: -1px; }
 .is-md .md-check.is-checked { background: currentColor; opacity: 0.8; }
@@ -59,7 +66,7 @@
 .md-codeblock { margin: 0 0 8px; border-radius: 10px; background: var(--md-code-bg); overflow: hidden; max-width: 100%; }
 .md-codehead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 6px 3px 10px; background: var(--md-code-head); font-size: 11px; line-height: 18px; }
 .md-lang { opacity: 0.65; text-transform: lowercase; }
-.md-pre { margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 18px; tab-size: 2; }
+.md-pre { margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; tab-size: 2; }
 .md-pre code { font: inherit; }
 .md-copy { border: 0; background: none; color: inherit; font: inherit; font-size: 11px; padding: 1px 4px; border-radius: 4px; cursor: pointer; opacity: 0.75; }
 .md-copy:hover { opacity: 1; background: var(--md-code-bg); }

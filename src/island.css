@@ -427,18 +427,30 @@ button { font: inherit; color: inherit; cursor: pointer; }
   font-display: swap;
   src: url("assets/fonts/Inter-latin-wght.woff2") format("woff2");
 }
+/* The same bundled file under the web's name too: the web app's sheet sets
+   --chat-font-family from its own stack ('Inter Variable', …), and without
+   this face that stack would fall through to the system font. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("assets/fonts/Inter-latin-wght.woff2") format("woff2");
+}
 :root[data-theme="dark"] {
-  --chat-font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --chat-font-family: "Inter", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --chat-font-size: 14px;
   --chat-line-height: 20px;
   --chat-ink: #f5f4f2;
   --chat-muted: #a39e9a;
-  /* Grok Bot's chat, dark (widget.css has the light and dark values): 15/22
+  /* Grok Bot's chat, dark (widget.css has the light and dark values): 15/24
      bubbles, 7px 12px, 18px corners joined to 6px on the speaker's side, no
      tail; yours a 18% wash with light ink, the Manager's a 4% wash; the
      finish; the typing bubble's 6px dots. */
   --bubble-font: 15px;
-  --bubble-leading: 22px;
+  --bubble-leading: 24px;
+  /* The typing bubble and the working row keep the 22px line (36px tall). */
+  --typing-line-height: 22px;
   --bubble-user-bg: #f5f5f52e;
   --bubble-user-ink: #f5f5f5;
   --bubble-bot-bg: #f5f5f50a;
@@ -545,7 +557,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background-image: linear-gradient(to bottom, var(--bubble-spec-reply), transparent);
   color: var(--bubble-bot-ink, var(--chat-ink));
 }
-.compose-line:is(.is-sent, .is-mine, .is-reply, .is-theirs).is-short { min-width: 36px; text-align: center; }
+.compose-line:is(.is-sent, .is-mine, .is-reply, .is-theirs).is-short { min-width: 38px; text-align: center; }
 .compose-line:is(.is-sent, .is-mine, .is-reply, .is-theirs).is-emoji { background: none; box-shadow: none; padding: 0; font-size: 32px; line-height: 38px; }
 /* A change of speaker: 16px (the 4px gap and 12px more). */
 .compose-line.is-group-end + .compose-line.is-group-start,
@@ -624,7 +636,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background-image: linear-gradient(to bottom, var(--bubble-spec-reply), transparent);
   box-shadow: inset 0 0.5px 0 var(--bubble-spec-reply), inset 0 -0.5px 0 var(--bubble-spec-reply), inset 0 0 0 0.5px var(--bubble-hair);
 }
-.compose-typing::before { content: ""; height: var(--bubble-leading); width: 0; margin-right: calc(-1 * var(--typing-dot-gap)); }
+.compose-typing::before { content: ""; height: var(--typing-line-height, 22px); width: 0; margin-right: calc(-1 * var(--typing-dot-gap)); }
 .compose-typing span {
   flex: 0 0 auto;
   width: var(--typing-dot-size);
@@ -665,7 +677,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   min-width: 0;
   color: var(--chat-ink);
   font-size: var(--bubble-font);
-  line-height: var(--bubble-leading);
+  line-height: var(--typing-line-height, 22px);
   transform-origin: 0 50%;
   animation: working-row-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
