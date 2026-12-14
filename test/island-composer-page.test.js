@@ -409,7 +409,7 @@ pageTest('a streaming reply is shown as it arrives: one line that grows in place
 })
 
 // Chat parity with the dock's quick chat (widget.css .message), Grok Bot's
-// bubble: 15px/22px, 7px 12px padding; every bubble, a code block or a table
+// bubble: 15px/24px, 7px 12px padding; every bubble, a code block or a table
 // reply too, at most min(80%, 560px, 100% - 82px) wide; runs marked with the
 // classes chat-format.js gives the dock, joined to 6px on the speaker's side,
 // no tail; the error row red and not a bubble.
@@ -425,15 +425,15 @@ const widthShare = (page, sel) => page.evaluate((sel) => {
   return node.getBoundingClientRect().width / box.clientWidth
 }, sel)
 
-pageTest('parity: 15px/22px type and 7px 12px padding, as the dock', async (page) => {
+pageTest('parity: 15px/24px type and 7px 12px padding, as the dock', async (page) => {
   await open(page, { ...COMPOSER, history: PARITY })
   await page.clock.runFor(1500)
   for (const sel of ['.compose-line.is-mine', '.compose-line.is-theirs']) {
     assert.equal(await cs(page, sel, 'fontSize'), '15px', sel)
-    assert.equal(await cs(page, sel, 'lineHeight'), '22px', sel)
+    assert.equal(await cs(page, sel, 'lineHeight'), '24px', sel)
     assert.equal(await cs(page, sel, 'padding'), '7px 12px', sel)
   }
-  assert.equal(Math.round((await box(page, '.compose-line.is-theirs')).height), 36, 'a one-line bubble is 36px')
+  assert.equal(Math.round((await box(page, '.compose-line.is-theirs')).height), 38, 'a one-line bubble is 38px')
 })
 
 const maxShare = (page) => page.evaluate(() => {

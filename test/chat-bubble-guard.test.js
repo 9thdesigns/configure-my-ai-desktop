@@ -55,7 +55,7 @@ test('no bubble tail remains: no ::after on a bubble or the typing bubble, no ta
 
 test('the bubble tokens are the spec\'s, light and dark; the default person bubble is one token (D1)', () => {
   const w = strip(SHEETS['widget.css'])
-  for (const pair of ['--bubble-font: 15px', '--bubble-leading: 22px', '--bubble-pad-y: 7px', '--bubble-pad-x: 12px', '--bubble-radius: 18px', '--bubble-join: 6px', '--bubble-max: min(80%, 560px, calc(100% - 82px))', '--bubble-gap-same: 4px', '--bubble-gap-change: 16px']) assert.ok(w.includes(pair), pair)
+  for (const pair of ['--bubble-font: 15px', '--bubble-leading: 24px', '--bubble-pad-y: 7px', '--bubble-pad-x: 12px', '--bubble-radius: 18px', '--bubble-join: 6px', '--bubble-max: min(80%, 560px, calc(100% - 82px))', '--bubble-gap-same: 4px', '--bubble-gap-change: 16px']) assert.ok(w.includes(pair), pair)
   const light = w.slice(w.indexOf('--bubble-font: 15px'), w.indexOf('@media (prefers-color-scheme: dark)'))
   const dark = w.slice(w.indexOf('@media (prefers-color-scheme: dark)'))
   for (const pair of ['--bubble-user-bg: #1c1c1c', '--bubble-user-ink: #ffffff', '--bubble-bot-bg: #1c1c1c0f', '--bubble-bot-ink: #1c1c1c', '--bubble-spec-reply: #ffffff29', '--bubble-spec-user: #ffffff0f', '--bubble-hair: #1c1c1c0f', '--typing-dot-ink: #1c1c1c8f']) assert.ok(light.includes(pair), `light ${pair}`)
