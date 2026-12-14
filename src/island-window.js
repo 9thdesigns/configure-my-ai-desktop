@@ -89,7 +89,7 @@ function islandBot (state) {
 }
 
 // avatar: the CFA face from a newer feed (cfa-avatar.js); absent from an older one.
-const botView = (bot) => ({ id: bot.id, name: bot.name, avatar_url: bot.avatar_url, avatar_color: bot.avatar_color, avatar_shape: bot.avatar_shape, ...(bot.avatar ? { avatar: bot.avatar } : {}) })
+const botView = (bot) => ({ id: bot.id, name: bot.name, avatar_url: bot.avatar_url, avatar_color: bot.avatar_color, avatar_shape: bot.avatar_shape, ...(bot.avatar ? { avatar: bot.avatar } : {}), ...(bot.about ? { about: bot.about } : {}) })
 
 // The calm pill shown when nobody needs the user: the manager's mark and a
 // one-word status. With no widget state yet (signed out, or the first fetch

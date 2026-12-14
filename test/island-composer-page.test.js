@@ -699,3 +699,20 @@ pageTest('the recovery card: the line, the note and the buttons that apply; a cl
   assert.equal(await card.locator('.notice-error').textContent(), 'That didn’t work. Try again.')
   assert.equal(await card.locator('.notice-action:disabled').count(), 0, 'enabled again once main answered')
 })
+
+pageTest("the manager's About line sits under its name, and is gone when there is none (parity P9)", async (page) => {
+  const about = 'Your coffee shop co-pilot: posts, orders and the weekly numbers'
+  await open(page, { ...COMPOSER, manager: { ...COMPOSER.manager, about } })
+  await page.clock.runFor(1500)
+  const line = page.locator('[data-role="manager-about"]')
+  assert.equal(await line.isVisible(), true)
+  assert.equal(await line.textContent(), about)
+  assert.equal(await cs(page, '[data-role="manager-about"]', 'fontSize'), '13px')
+  const name = await box(page, '[data-role="manager-name"]')
+  const under = await box(page, '[data-role="manager-about"]')
+  assert.ok(under.y >= name.y + name.height - 1, 'under the name, not beside it')
+  if (process.env.ISLAND_SHOT) await page.screenshot({ path: process.env.ISLAND_SHOT })
+
+  await page.evaluate((composer) => window.__cma.composer(composer), COMPOSER)
+  assert.equal(await line.isVisible(), false)
+})

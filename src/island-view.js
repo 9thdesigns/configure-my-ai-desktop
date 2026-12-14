@@ -778,6 +778,7 @@
   const composeEls = {
     avatar: $('[data-role="manager-avatar"]'),
     name: $('[data-role="manager-name"]'),
+    about: $('[data-role="manager-about"]'),
     lines: $('[data-role="lines"]'),
     form: $('[data-role="composer"]'),
     input: $('[data-role="input"]'),
@@ -1159,6 +1160,11 @@
     if (cv.manager) {
       avatars.paint(composeEls.avatar, cv.manager)
       composeEls.name.textContent = cv.manager.name || 'Manager'
+      if (composeEls.about) {
+        composeEls.about.textContent = cv.manager.about || ''
+        composeEls.about.title = cv.manager.about || ''
+        composeEls.about.hidden = !cv.manager.about
+      }
       window.CmaComposer.paintSend(composeEls.form.querySelector('.composer-pill'), cv.manager.avatar_color)
     }
     // The session so far, both sides, whole; then what was just sent and its
