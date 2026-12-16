@@ -1,0 +1,93 @@
+/* Computer Access settings window (t763u): the settings kit's look from
+   the web app (configure-my-ai screens/settings_kit.css, the code session
+   right panel): 13px body, 14/600 section heads over a hairline, rows in
+   one r12 hairline card, the 36x20 switch on the right, muted 12px meta.
+   Scoped to body.set-window so the approval card (local-tools.css) keeps
+   its own look. */
+body.set-window {
+  --hover: color-mix(in srgb, var(--ink) 6%, transparent);
+  --hairline: color-mix(in srgb, var(--ink) 9%, transparent);
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 28px 24px 40px;
+  font-size: 13px;
+  line-height: 18px;
+  -webkit-font-smoothing: antialiased;
+}
+body.set-window h1 { font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 4px; }
+body.set-window h1 + p { font-size: 13px; line-height: 18px; margin: 0 0 20px; padding-bottom: 20px; border-bottom: 1px solid var(--hairline); max-width: 60ch; }
+body.set-window h2 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 24px 0 8px; padding-top: 20px; border-top: 1px solid var(--hairline); }
+body.set-window p { font-size: 13px; line-height: 18px; }
+
+/* A switch row: the words on the left, the switch on the right, in a card. */
+body.set-window label.switch {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  font-weight: 500;
+  transition: background-color 160ms ease-out;
+}
+body.set-window label.switch:hover { background: var(--hover); }
+body.set-window label.switch input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  transition: background-color 160ms ease-out;
+}
+body.set-window label.switch input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .25);
+  transition: transform 160ms ease-out;
+}
+body.set-window label.switch input[type="checkbox"]:checked { background: var(--btn-bg); }
+body.set-window label.switch input[type="checkbox"]:checked::after { transform: translateX(16px); background: var(--btn-ink); }
+body.set-window label.switch input[type="checkbox"]:focus-visible { outline: 2px solid var(--btn-bg); outline-offset: 2px; }
+
+body.set-window .privacy { margin-top: 8px; padding: 12px; border: 1px solid var(--hairline); border-radius: 12px; }
+body.set-window .privacy p { font-size: 12px; line-height: 16px; }
+
+/* Grants and activity: one hairline card each, quiet rows. */
+body.set-window #grants table,
+body.set-window #audit table {
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  font-size: 13px;
+}
+body.set-window th { font-size: 12px; line-height: 16px; font-weight: 500; padding: 8px 12px; }
+body.set-window td { padding: 8px 12px; }
+body.set-window th, body.set-window td { border-bottom: 1px solid var(--hairline); }
+body.set-window tr:last-child td { border-bottom: 0; }
+body.set-window tbody tr:hover td { background: var(--hover); }
+body.set-window td button { height: 28px; border-radius: 8px; font-size: 12px; }
+body.set-window .empty {
+  margin: 0;
+  padding: 20px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  text-align: center;
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.set-window * { transition: none !important; }
+}
