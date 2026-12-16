@@ -438,7 +438,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   src: url("assets/fonts/Inter-latin-wght.woff2") format("woff2");
 }
 :root[data-theme="dark"] {
-  --chat-font-family: "Inter", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --chat-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --chat-font-size: 14px;
   --chat-line-height: 20px;
   --chat-ink: #f5f4f2;

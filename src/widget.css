@@ -39,7 +39,7 @@
 }
 
 :root {
-  --chat-font-family: "Inter", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --chat-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --chat-font-size: 14px;
   --chat-line-height: 20px;
   --chat-meta-size: 11px;

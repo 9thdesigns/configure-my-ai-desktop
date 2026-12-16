@@ -15,7 +15,7 @@ const { pathToFileURL } = require('node:url')
 const read = (f) => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 
-test('widget.css and island.css: the bundled Inter under both names, "Inter" first, 24px bubble line, 22px typing line', () => {
+test('widget.css and island.css: the bundled Inter under both names, the system stack for chat, 24px bubble line, 22px typing line', () => {
   for (const name of ['widget.css', 'island.css']) {
     const css = strip(read(name))
     const faces = [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1])
@@ -25,7 +25,9 @@ test('widget.css and island.css: the bundled Inter under both names, "Inter" fir
       assert.match(face, /src: url\("assets\/fonts\/Inter-latin-wght\.woff2"\)/, `${name}: "${family}" is the bundled file`)
       assert.match(face, /font-display: swap/, `${name}: "${family}" swaps`)
     }
-    assert.match(css, /--chat-font-family: "Inter", "Inter Variable", /, `${name}: the family starts with Inter`)
+    // Grok Bot's system face (t771u), the same stack web #2434 gives --bubble-font-family.
+    assert.match(css, /--chat-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;/, `${name}: the family is the system stack`)
+    assert.doesNotMatch(css, /--chat-font-family:[^;]*Inter/, `${name}: the family does not start with Inter`)
     assert.match(css, /--bubble-leading: 24px;/, `${name}: 24px bubble line`)
     assert.match(css, /--bubble-font: 15px;/, `${name}: 15px unchanged`)
     assert.match(css, /--typing-line-height: 22px;/, `${name}: the typing line stays 22px`)
@@ -49,8 +51,8 @@ let pw = null
 try { pw = require('playwright') } catch {}
 
 const WIDGET_URL = pathToFileURL(path.join(__dirname, '../src/widget.html')).href
-// What the web app's token sheet sets today: its own Inter stack.
-const WEB_SHEET = ":root { --chat-font-family: 'Inter Variable', 'Inter Variable Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }"
+// What the web app's token sheet sets today: Grok Bot's system stack (web #2434).
+const WEB_SHEET = ":root { --chat-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }"
 const REPLY = 'One.\n\nTwo.\n\n- a\n- b\n- c\n\n```\nx\ny\n```'
 
 function stubBridge () {
@@ -94,7 +96,7 @@ const pageTest = (name, fn) => test(name, { skip: !pw && 'Playwright is not inst
   await fn()
 })
 
-pageTest('after the web sheet is adopted the bubble still renders in the bundled Inter, 15/24, 38px for one line; typing 36px', async () => {
+pageTest('after the web sheet is adopted the bubble renders in the system face, 15/24, 38px for one line; typing 36px', async () => {
   const { page, context } = await widget(454)
   try {
     const cdp = await context.newCDPSession(page)
@@ -103,9 +105,9 @@ pageTest('after the web sheet is adopted the bubble still renders in the bundled
     const { root } = await cdp.send('DOM.getDocument', { depth: -1 })
     const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-message-id="u"]' })
     const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId })
-    assert.ok(fonts.length > 0 && fonts.every((f) => f.isCustomFont), `the bundled face, not a system font: ${JSON.stringify(fonts)}`)
+    assert.ok(fonts.length > 0 && fonts.every((f) => !f.isCustomFont), `a system face, not the bundled Inter: ${JSON.stringify(fonts)}`)
     const s = await page.$eval('[data-message-id="u"]', (n) => { const c = getComputedStyle(n); return [c.fontFamily, c.fontSize, c.lineHeight, Math.round(n.getBoundingClientRect().height)] })
-    assert.match(s[0], /^"Inter Variable"/, 'the web sheet is in effect')
+    assert.match(s[0], /^-apple-system/, 'the system stack is in effect')
     assert.deepEqual(s.slice(1), ['15px', '24px', 38])
     assert.equal(Math.round(await page.$eval('.typing', (n) => n.getBoundingClientRect().height)), 36, 'the typing bubble is unchanged')
   } finally { await context.close() }
