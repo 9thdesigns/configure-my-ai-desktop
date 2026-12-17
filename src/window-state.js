@@ -5,7 +5,9 @@ const { app, screen } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const DEFAULT_BOUNDS = { width: 1280, height: 820 }
+// Grok Bot desktop's first-run main window (1040x760; 1440x960 only inside its
+// cloud agent VM). Used only when there is no saved size to restore.
+const DEFAULT_BOUNDS = { width: 1040, height: 760 }
 const SAVE_DELAY_MS = 500
 
 function stateFile () {
@@ -26,7 +28,7 @@ function onSomeDisplay (bounds) {
 }
 
 // Shrinks bounds so the window fits inside a work area (and is centred there
-// when it has no position yet). A 1280x820 default on a 1366x768 laptop, or a
+// when it has no position yet). A default taller than a 1366x768 laptop's work area, or a
 // size saved on a big monitor and restored on a small one, otherwise opens a
 // window whose bottom edge — the composer — sits under the dock/taskbar.
 // Never goes below the window's minimum size.
@@ -97,4 +99,4 @@ function track (win) {
   })
 }
 
-module.exports = { load, track, fitToWorkArea }
+module.exports = { load, track, fitToWorkArea, DEFAULT_BOUNDS }
