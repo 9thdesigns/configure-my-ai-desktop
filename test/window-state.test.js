@@ -60,8 +60,33 @@ test('an unreadable saved state falls back to the Grok Bot default', () => {
 })
 
 test('a saved user-resized size is restored unchanged', () => {
-  fs.writeFileSync(stateFile, JSON.stringify({ bounds: { x: 120, y: 80, width: 1500, height: 950 }, isMaximized: false }))
+  fs.writeFileSync(stateFile, JSON.stringify({ bounds: { x: 120, y: 80, width: 1500, height: 950 }, isMaximized: false, defaultSize: 'grok-1040x760' }))
   const { bounds } = windowState.load()
   assert.deepStrictEqual(bounds, { x: 120, y: 80, width: 1500, height: 950 })
+})
+
+test('an existing install saved before the Grok Bot default opens at 1040x760 once, keeping its position', () => {
+  for (const old of [{ x: 415, y: 132, width: 1150, height: 808 }, { x: 415, y: 132, width: 1280, height: 820 }]) {
+    fs.writeFileSync(stateFile, JSON.stringify({ bounds: old, isMaximized: false }))
+    assert.deepStrictEqual(windowState.load().bounds, { x: 415, y: 132, width: 1040, height: 760 })
+    const written = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+    assert.strictEqual(written.defaultSize, 'grok-1040x760')
+    assert.deepStrictEqual(windowState.load().bounds, { x: 415, y: 132, width: 1040, height: 760 })
+  }
+})
+
+test('after the one-time migration a new user resize survives close and reopen', () => {
+  const handlers = {}
+  const win = {
+    isDestroyed: () => false,
+    isMaximized: () => false,
+    getNormalBounds: () => ({ x: 300, y: 120, width: 1150, height: 808 }),
+    on: (ev, fn) => { handlers[ev] = fn },
+  }
+  fs.writeFileSync(stateFile, JSON.stringify({ bounds: { x: 415, y: 132, width: 1150, height: 808 }, isMaximized: false }))
+  windowState.load()
+  windowState.track(win)
+  handlers.close()
+  assert.deepStrictEqual(windowState.load().bounds, { x: 300, y: 120, width: 1150, height: 808 })
   fs.rmSync(userData, { recursive: true, force: true })
 })
