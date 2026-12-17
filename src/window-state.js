@@ -8,6 +8,12 @@ const path = require('node:path')
 // Grok Bot desktop's first-run main window (1040x760; 1440x960 only inside its
 // cloud agent VM). Used only when there is no saved size to restore.
 const DEFAULT_BOUNDS = { width: 1040, height: 760 }
+// Marks a state file written since the default became Grok Bot's 1040x760.
+// Files from before (no mark) kept reopening at whatever was saved, usually
+// the old 1280x820 default or a size chosen against it, so existing installs
+// never saw the new default. Such a file gets the new default once, keeping
+// its position; after that, sizes the user picks are remembered as before.
+const DEFAULT_SIZE_MARK = 'grok-1040x760'
 const SAVE_DELAY_MS = 500
 
 function stateFile () {
@@ -53,6 +59,14 @@ function load () {
   return { ...state, bounds: fitToWorkArea(state.bounds, workAreaFor(state.bounds)) }
 }
 
+function writeState (state) {
+  try {
+    fs.writeFileSync(stateFile(), JSON.stringify(state))
+  } catch {
+    // A failed save costs one restore, nothing more.
+  }
+}
+
 function loadRaw () {
   try {
     const saved = JSON.parse(fs.readFileSync(stateFile(), 'utf8'))
@@ -62,10 +76,19 @@ function loadRaw () {
       Number.isFinite(bounds?.width) && Number.isFinite(bounds?.height) &&
       onSomeDisplay(bounds)
     ) {
+      if (saved.defaultSize !== DEFAULT_SIZE_MARK) {
+        const migrated = {
+          bounds: { ...bounds, ...DEFAULT_BOUNDS },
+          isMaximized: Boolean(saved.isMaximized),
+          defaultSize: DEFAULT_SIZE_MARK,
+        }
+        writeState(migrated)
+        return { bounds: migrated.bounds, isMaximized: migrated.isMaximized }
+      }
       return { bounds, isMaximized: Boolean(saved.isMaximized) }
     }
   } catch {
-    // First run, or an unreadable file — either way the defaults are fine.
+    // First run, or an unreadable file - either way the defaults are fine.
   }
   return { bounds: { ...DEFAULT_BOUNDS }, isMaximized: false }
 }
@@ -79,11 +102,7 @@ function track (win) {
       bounds: win.isMaximized() ? loadRaw().bounds : win.getNormalBounds(),
       isMaximized: win.isMaximized(),
     }
-    try {
-      fs.writeFileSync(stateFile(), JSON.stringify(state))
-    } catch {
-      // A failed save costs one restore, nothing more.
-    }
+    writeState({ ...state, defaultSize: DEFAULT_SIZE_MARK })
   }
 
   const scheduleSave = () => {
