@@ -155,3 +155,145 @@
     --dock-fill: #121110;
   }
 }
+
+/* ══ AVATAR MOTION REGISTRY (data-avatar-motion) ════════════════════════
+   Composable Grok Bot parity scenarios for widget & island avatar seats.
+   Additive: preserves existing CFA states, working-rock, and photo-breathe. */
+.avatar[data-avatar-motion="enter"] {
+  transform-origin: 50%;
+  animation: avatar-motion-enter 0.42s ease-in-out backwards;
+}
+@keyframes avatar-motion-enter {
+  0%   { transform: rotate(-7deg); }
+  50%  { transform: rotate(2deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.avatar[data-avatar-motion="error"] {
+  transform-origin: 50%;
+  animation: avatar-motion-error 2.4s ease-in-out both;
+}
+@keyframes avatar-motion-error {
+  0%   { opacity: 1; transform: rotate(0deg); }
+  4%   { transform: rotate(-9deg); }
+  8%   { opacity: 0.5; transform: rotate(7deg); }
+  12%  { transform: rotate(-5deg); }
+  16%  { transform: rotate(3deg); }
+  20%  { transform: rotate(0deg); }
+  85%  { opacity: 0.5; }
+  100% { opacity: 1; transform: rotate(0deg); }
+}
+@keyframes avatar-motion-error-reduced {
+  0%, 100% { opacity: 1; }
+  8%, 85%  { opacity: 0.5; }
+}
+
+.avatar[data-avatar-motion="streaming"] {
+  animation: avatar-motion-streaming 1.35s ease-in-out infinite;
+}
+@keyframes avatar-motion-streaming {
+  0%, 100% { transform: scale(1); }
+  22%      { transform: scale(1.03, 1.05); }
+  48%      { transform: scale(1); }
+  72%      { transform: scale(1.02, 1.04); }
+}
+
+.avatar[data-avatar-motion="delegating"] {
+  animation: avatar-motion-delegating 1.8s ease-in-out infinite;
+}
+@keyframes avatar-motion-delegating {
+  0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 0 0 0 rgba(47, 111, 235, 0.5); }
+  40%      { transform: translateY(-1.5px) scale(1.04); box-shadow: 0 0 0 4px rgba(47, 111, 235, 0); }
+}
+
+.avatar[data-avatar-motion="approval"] {
+  transform-origin: 50%;
+  animation: avatar-motion-approval 2.2s ease-in-out infinite;
+}
+@keyframes avatar-motion-approval {
+  0%, 24%, 100% { transform: rotate(0deg); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+  6%  { transform: rotate(-5deg); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.55); }
+  12% { transform: rotate(4deg); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.55); }
+  18% { transform: rotate(-2deg); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.4); }
+}
+
+.avatar[data-avatar-motion="unread"] {
+  animation: avatar-motion-unread 2.6s ease-in-out infinite;
+}
+@keyframes avatar-motion-unread {
+  0%, 30%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(47, 111, 235, 0.45); }
+  15%           { transform: scale(1.05); box-shadow: 0 0 0 4px rgba(47, 111, 235, 0); }
+}
+
+.avatar[data-avatar-motion="cheer"] {
+  animation: avatar-motion-cheer 0.6s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+@keyframes avatar-motion-cheer {
+  0%   { transform: translateY(0) scale(1); }
+  30%  { transform: translateY(-3px) scale(1.06, 0.96); }
+  65%  { transform: translateY(1px) scale(0.98, 1.03); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.avatar[data-avatar-motion="perk"] {
+  animation: avatar-motion-perk 0.6s cubic-bezier(0.22, 1.3, 0.36, 1) both;
+}
+@keyframes avatar-motion-perk {
+  0%   { transform: translateY(0) scale(1); }
+  35%  { transform: translateY(-2px) scale(1.06); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.avatar[data-avatar-motion="press"] {
+  animation: avatar-motion-press 0.22s ease-out both;
+}
+@keyframes avatar-motion-press {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(0.86); opacity: 0.82; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.avatar[data-avatar-motion="exit"] {
+  animation: avatar-motion-exit 0.2s ease-in forwards;
+}
+@keyframes avatar-motion-exit {
+  0%   { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.92); }
+}
+
+:root[data-motion="reduce"] .avatar[data-avatar-motion="enter"],
+:root[data-motion="reduce"] .avatar[data-avatar-motion="streaming"],
+:root[data-motion="reduce"] .avatar[data-avatar-motion="delegating"],
+:root[data-motion="reduce"] .avatar[data-avatar-motion="approval"],
+:root[data-motion="reduce"] .avatar[data-avatar-motion="unread"],
+:root[data-motion="reduce"] .avatar[data-avatar-motion="cheer"],
+:root[data-motion="reduce"] .avatar[data-avatar-motion="perk"],
+:root[data-motion="reduce"] .avatar[data-avatar-motion="press"] {
+  animation: none;
+}
+:root[data-motion="reduce"] .avatar[data-avatar-motion="error"] {
+  animation: avatar-motion-error-reduced 2.4s ease-in-out both;
+}
+:root[data-motion="reduce"] .avatar[data-avatar-motion="exit"] {
+  animation: none;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatar[data-avatar-motion="enter"],
+  .avatar[data-avatar-motion="streaming"],
+  .avatar[data-avatar-motion="delegating"],
+  .avatar[data-avatar-motion="approval"],
+  .avatar[data-avatar-motion="unread"],
+  .avatar[data-avatar-motion="cheer"],
+  .avatar[data-avatar-motion="perk"],
+  .avatar[data-avatar-motion="press"] {
+    animation: none;
+  }
+  .avatar[data-avatar-motion="error"] {
+    animation: avatar-motion-error-reduced 2.4s ease-in-out both;
+  }
+  .avatar[data-avatar-motion="exit"] {
+    animation: none;
+    opacity: 0;
+  }
+}
