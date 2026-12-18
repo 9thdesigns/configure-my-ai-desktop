@@ -132,10 +132,19 @@
   }
 
   // Draws (or updates) the avatar in box. Returns the plan it drew.
+  function motionRegistry (box) {
+    const win = box && box.ownerDocument && box.ownerDocument.defaultView
+    if (win && win.AvatarMotionRegistry) return win.AvatarMotionRegistry
+    if (typeof globalThis !== 'undefined' && globalThis.AvatarMotionRegistry) return globalThis.AvatarMotionRegistry
+    try { return typeof require === 'function' ? require('./avatar-motion-registry') : null } catch (_) { return null }
+  }
+
   function paint (box, bot) {
     const doc = box.ownerDocument
     const p = plan(bot, box.dataset.failed || null)
-    if (box.dataset.key !== p.key) {
+    const prevState = box.dataset.state || null
+    const entered = box.dataset.key !== p.key
+    if (entered) {
       box.dataset.key = p.key
       box.dataset.mode = p.mode
       box.dataset.shape = p.shape
@@ -172,6 +181,17 @@
       }
     }
     setState(box, p.state)
+    const reg = motionRegistry(box)
+    if (reg) {
+      const scenario = reg.scenarioForBot(bot, prevState)
+      if (scenario) {
+        reg.applyAvatarMotion(box, scenario)
+      } else if (entered) {
+        reg.applyAvatarMotion(box, 'enter')
+      } else if (box.dataset.avatarMotion && reg.getAvatarMotion(box.dataset.avatarMotion)?.loop) {
+        reg.clearAvatarMotion(box)
+      }
+    }
     if (watcher) watcher.observe(box)
     if (p.mode === 'cfa') faces.add(box)
     else faces.delete(box)
