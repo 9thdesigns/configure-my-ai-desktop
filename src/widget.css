@@ -1080,3 +1080,41 @@ button:disabled, [disabled], [aria-disabled="true"], [data-action][aria-disabled
 /* #2299: an option's one-line subtext under its label. */
 .option-text { display: flex; flex-direction: column; min-width: 0; text-align: left; }
 .option-detail { font-size: 0.85em; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Grok Bot incoming reply feel (widget-view.js marks an assistant bubble
+   that arrives while the chat is open): a crisp 200ms vertical settle from
+   translateY(8px) scale(.985), no blur; one taking the typing bubble's
+   place settles over 180ms from 6px while a ghost of the typing bubble
+   lifts 4px and fades out over 120ms. */
+.messages { position: relative; }
+.message.is-assistant.is-incoming,
+.message.is-assistant.is-handoff-in {
+  animation: reply-settle-in 200ms cubic-bezier(.22, 1, .36, 1) backwards;
+  transform-origin: left bottom;
+}
+.message.is-assistant.is-handoff-in { animation-name: reply-handoff-in; animation-duration: 180ms; }
+@keyframes reply-settle-in {
+  from { opacity: 0; transform: translateY(8px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes reply-handoff-in {
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+.typing.is-thinking-exit {
+  position: absolute !important;
+  margin: 0 !important;
+  pointer-events: none;
+  animation: typing-exit 120ms ease-out forwards;
+}
+@keyframes typing-exit {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .message.is-assistant.is-incoming, .message.is-assistant.is-handoff-in { animation: none !important; }
+  .typing.is-thinking-exit { display: none; }
+}
+:root[data-motion="reduce"] .message.is-assistant.is-incoming,
+:root[data-motion="reduce"] .message.is-assistant.is-handoff-in { animation: none !important; }
+:root[data-motion="reduce"] .typing.is-thinking-exit { display: none; }

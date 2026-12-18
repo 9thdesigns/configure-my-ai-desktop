@@ -100,7 +100,7 @@
       onChange: (row) => {
         const box = row.nextElementSibling
         const gap = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
-        if (box && gap - box.offsetHeight < 40) messagesEl.scrollTop = messagesEl.scrollHeight
+        if (box && gap - box.offsetHeight < 40) followMessages()
       },
     })
     : null
@@ -1269,7 +1269,77 @@
   // message follows it.
   let replyingAfter = null
 
-  const nearBottom = () => messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 40
+  // While the thread glides to its end (followMessages), it still counts as
+  // at the bottom, so the next render keeps following.
+  let followActive = false
+  const nearBottom = () => followActive || messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 40
+
+  // Grok Bot incoming reply feel for the dock chat: instead of snapping
+  // scrollTop = scrollHeight on each render, glide to the end over animation
+  // frames (~30% of the remaining gap per 16ms). A reader who scrolled up
+  // stops the glide and stays where they are.
+  const FOLLOW_EASE = 0.3
+  let followFrame = 0
+  let followAt = 0
+  let autoScrollTop = null
+  function followStep (now) {
+    followFrame = 0
+    const target = Math.max(0, messagesEl.scrollHeight - messagesEl.clientHeight)
+    const gap = target - messagesEl.scrollTop
+    if (gap <= 0.5) {
+      if (gap !== 0) { autoScrollTop = target; messagesEl.scrollTop = target }
+      followActive = false
+      return
+    }
+    const dt = followAt ? Math.min(64, Math.max(1, now - followAt)) : 16
+    followAt = now
+    const next = reducedMotion() ? target : Math.min(target, messagesEl.scrollTop + Math.max(1, gap * (1 - Math.pow(1 - FOLLOW_EASE, dt / 16))))
+    autoScrollTop = next
+    messagesEl.scrollTop = next
+    if (target - messagesEl.scrollTop > 0.5) followFrame = requestAnimationFrame(followStep)
+    else { if (messagesEl.scrollTop !== target) { autoScrollTop = target; messagesEl.scrollTop = target } followActive = false }
+  }
+  function followMessages ({ snap = false } = {}) {
+    if (followFrame) cancelAnimationFrame(followFrame)
+    followFrame = 0
+    if (snap || reducedMotion()) {
+      followActive = false
+      messagesEl.scrollTop = messagesEl.scrollHeight
+      return
+    }
+    followActive = true
+    followAt = 0
+    followFrame = requestAnimationFrame(followStep)
+  }
+  messagesEl.addEventListener('scroll', () => {
+    if (autoScrollTop != null && Math.abs(messagesEl.scrollTop - autoScrollTop) < 1.5) { autoScrollTop = null; return }
+    autoScrollTop = null
+    if (followActive && messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight >= 40) {
+      if (followFrame) cancelAnimationFrame(followFrame)
+      followFrame = 0
+      followActive = false
+    }
+  }, { passive: true })
+
+  // New assistant bubbles that arrive while the chat is open settle in the
+  // Grok Bot way (200ms, or 180ms when they take the typing bubble's place);
+  // the typing bubble they replace leaves as a ghost that lifts and fades.
+  let threadShown = false
+  const TYPING_EXIT_MS = 120
+  function exitTyping (row) {
+    if (reducedMotion() || typeof row.animate !== 'function') { row.remove(); return }
+    const ghost = row.cloneNode(true)
+    ghost.className = 'typing is-thinking-exit'
+    ghost.removeAttribute('data-key')
+    ghost.removeAttribute('role')
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.style.left = row.offsetLeft + 'px'
+    ghost.style.top = row.offsetTop + 'px'
+    ghost.style.width = row.offsetWidth + 'px'
+    row.remove()
+    messagesEl.append(ghost)
+    setTimeout(() => ghost.remove(), TYPING_EXIT_MS + 40)
+  }
 
   function clearRows () {
     rows.clear()
@@ -1278,6 +1348,7 @@
     outbox = []
     statusRow = null
     replyingAfter = null
+    threadShown = false
     messagesEl.textContent = ''
     toBottom = true
   }
@@ -1307,7 +1378,11 @@
     }
   }
 
-  const setClass = (row, className) => { if (row.className !== className) row.className = className }
+  const setClass = (row, className) => {
+    // Keep a one-shot incoming entrance class (added when the bubble arrived).
+    for (const c of ['is-incoming', 'is-handoff-in']) if (row.classList.contains(c)) className += ' ' + c
+    if (row.className !== className) row.className = className
+  }
 
   function paintRow (row, item) {
     if (item.kind === 'typing') {
@@ -1482,7 +1557,7 @@
       // Reopening the bot whose thread is still here: keep it on screen
       // until the fresh copy arrives, rather than flash "Loading…".
       if (rowsBot === layout.botId && rows.size) {
-        if (toBottom) messagesEl.scrollTop = messagesEl.scrollHeight
+        if (toBottom) followMessages({ snap: true })
         return
       }
       return showStatus('Loading…')
@@ -1513,29 +1588,42 @@
     const keys = new Set(items.map((item) => item.key))
 
     // Something kept on screen, to hold the view still if rows above it go.
+    const typingWasShown = [...messagesEl.children].some((row) => row.dataset.key === 'typing')
     const anchor = atBottom ? null : [...messagesEl.children].find((row) => keys.has(row.dataset.key) && row.offsetTop + row.offsetHeight > messagesEl.scrollTop)
     const anchorTop = anchor ? anchor.offsetTop : 0
 
     for (const row of [...messagesEl.children]) {
       if (keys.has(row.dataset.key)) continue
+      // The departing typing bubble's ghost leaves on its own timer.
+      if (row.classList.contains('is-thinking-exit')) continue
       // A bubble's link previews stay with it (link-previews.js).
       if (row.dataset.previewFor && keys.has(row.dataset.previewFor)) continue
       rows.delete(row.dataset.key)
-      row.remove()
+      // The reply may land a render before the typing bubble goes (the bot
+      // stops "working" just after): a recent assistant arrival counts too.
+      const assistantArrives = items.some((item) => item.kind === 'message' && item.role === 'assistant' && !rows.has(item.key)) ||
+        [...messagesEl.querySelectorAll('.message.is-assistant.is-handoff-in, .message.is-assistant.is-incoming')].some((n) => n.getAnimations().some((a) => /^reply-(settle|handoff)-in$/.test(a.animationName)))
+      if (row.dataset.key === 'typing' && threadShown && assistantArrives) exitTyping(row)
+      else row.remove()
     }
 
     // In order; a row moves only when it is out of place.
     let cursor = messagesEl.firstChild
     for (const item of items) {
       let row = rows.get(item.key)
+      let born = false
       if (!row) {
         row = el('li')
+        born = true
         row.dataset.key = item.key
         if (item.kind === 'message' && !item.local) row.dataset.messageId = item.key
         rows.set(item.key, row)
       }
       if (item.kind === 'message' && !item.local && row.dataset.messageId !== item.key) row.dataset.messageId = item.key
       paintRow(row, item)
+      if (born && threadShown && item.kind === 'message' && item.role === 'assistant' && !reducedMotion()) {
+        row.classList.add(typingWasShown ? 'is-handoff-in' : 'is-incoming')
+      }
       if (row === cursor) cursor = cursor.nextSibling
       else messagesEl.insertBefore(row, cursor)
       // Link previews right after the bubble, once it is in place: a reply
@@ -1547,9 +1635,10 @@
     }
 
     tickElapsed()
-    if (atBottom) messagesEl.scrollTop = messagesEl.scrollHeight
+    if (atBottom) followMessages({ snap: toBottom })
     else if (anchor && anchor.offsetTop !== anchorTop) messagesEl.scrollTop += anchor.offsetTop - anchorTop
     toBottom = false
+    threadShown = true
   }
 
   const letter = (i) => String.fromCharCode(65 + i)

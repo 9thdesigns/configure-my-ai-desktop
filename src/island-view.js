@@ -994,13 +994,48 @@
 
   // A long reply scrolls inside the lines area (island.css): keep the newest
   // words in view while it is written, unless the user has scrolled up.
-  function followReply () {
+  // Instead of snapping scrollTop = scrollHeight on every reveal tick (which
+  // jumps with each new line), the box glides toward the bottom over
+  // animation frames, easing ~30% of the remaining gap per 16ms, and lands
+  // exactly at the end. A reader who scrolled up is left where they are.
+  const FOLLOW_EASE = 0.3
+  let followFrame = 0
+  let followAt = 0
+  let autoScrollTop = null
+  function followStep (now) {
+    followFrame = 0
     const box = composeEls.lines
     if (!box || box.dataset.pinned === 'false') return
-    box.scrollTop = box.scrollHeight
+    const target = Math.max(0, box.scrollHeight - box.clientHeight)
+    const gap = target - box.scrollTop
+    if (gap <= 0.5) {
+      if (gap !== 0) { autoScrollTop = target; box.scrollTop = target }
+      return
+    }
+    const dt = followAt ? Math.min(64, Math.max(1, now - followAt)) : 16
+    followAt = now
+    const next = reducedMotion() ? target : Math.min(target, box.scrollTop + Math.max(1, gap * (1 - Math.pow(1 - FOLLOW_EASE, dt / 16))))
+    autoScrollTop = next
+    box.scrollTop = next
+    if (target - box.scrollTop > 0.5) followFrame = requestAnimationFrame(followStep)
+    else if (box.scrollTop !== target) { autoScrollTop = target; box.scrollTop = target }
+  }
+  function followReply () {
+    const box = composeEls.lines
+    if (!box || box.dataset.pinned === 'false') {
+      if (followFrame) cancelAnimationFrame(followFrame)
+      followFrame = 0
+      return
+    }
+    if (followFrame) return
+    followAt = 0
+    followFrame = requestAnimationFrame(followStep)
   }
   composeEls.lines.addEventListener('scroll', () => {
     const box = composeEls.lines
+    // Our own glide moves scrollTop too: only the reader's scrolls re-pin.
+    if (autoScrollTop != null && Math.abs(box.scrollTop - autoScrollTop) < 1.5) { autoScrollTop = null; return }
+    autoScrollTop = null
     // Following while within 80px of the bottom (ReplyReveal.FOLLOW_SLACK).
     box.dataset.pinned = String(box.scrollHeight - box.scrollTop - box.clientHeight < (window.ReplyReveal?.FOLLOW_SLACK ?? 80))
   }, { passive: true })
@@ -1265,8 +1300,49 @@
     return { ...cv, history, sent: { body: pendingText }, awaiting: true, reply: null, error: null }
   }
 
+  // Grok Bot incoming reply feel: a reply taking the typing bubble's place
+  // settles in over 180ms (translateY(6px) scale(.985) -> none) while a
+  // ghost of the typing bubble lifts 4px and fades over 120ms; any other
+  // new assistant line settles over 200ms from translateY(8px). Lines are
+  // kept in place across renders (syncLines), so an entrance never restarts.
+  const TYPING_EXIT_MS = 120
+  let replyBorn = false
+  let historySeen = null
+  function markIncoming (node, handoff) {
+    if (reducedMotion()) return
+    node.classList.add(handoff ? 'is-handoff-in' : 'is-incoming')
+  }
+  function exitThinking (node) {
+    if (!node || node.parentNode !== composeEls.lines) return
+    if (reducedMotion()) { node.remove(); return }
+    const ghost = node.cloneNode(true)
+    // Its own classes: the ghost is a picture of the thinking bubble, not
+    // the thinking bubble (which is gone once the reply is here).
+    ghost.className = [...node.classList].map((c) => c + '-ghost').join(' ') + ' is-thinking-exit'
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.removeAttribute('role')
+    ghost.style.left = node.offsetLeft + 'px'
+    ghost.style.top = node.offsetTop + 'px'
+    ghost.style.width = node.offsetWidth + 'px'
+    composeEls.lines.append(ghost)
+    setTimeout(() => ghost.remove(), TYPING_EXIT_MS + 40)
+  }
+  // Put exactly these nodes, in this order, in the lines box, moving only
+  // what is out of place (replaceChildren would detach every line and
+  // restart its CSS animation). Exit ghosts live outside the box.
+  function syncLines (box, nodes) {
+    const keep = new Set(nodes)
+    for (const child of [...box.children]) if (!keep.has(child) && !child.classList.contains('is-thinking-exit')) child.remove()
+    let cursor = box.firstChild
+    for (const node of nodes) {
+      if (node === cursor) cursor = cursor.nextSibling
+      else box.insertBefore(node, cursor)
+    }
+  }
+
   function renderComposer (state) {
     if (!state || typeof state !== 'object') return
+    replyBorn = false
     composerState = state
     if (state.pending && pendingText !== null) mainHasPending = true
     const cv = withPending(state)
@@ -1303,6 +1379,7 @@
         if (cv.reply.id !== replyId || !replyEl) {
           replyId = cv.reply.id
           replyEl = messageLine('compose-line is-reply', '', null, true)
+          replyBorn = true
           // Streaming in (the server's beats as they are written): what has
           // arrived is just there. A reply that arrives whole is revealed.
           replyStreamed = cv.reply.streaming === true
@@ -1329,10 +1406,32 @@
         nodes.push(workingRow(cv.working, cv.manager), typingDots())
       }
     }
+    const hadTyping = Boolean(typingEl && typingEl.parentNode === composeEls.lines)
+    const typingWas = typingEl
     if (!(cv.sent && !cv.reply && cv.awaiting)) dropWorking()
     if (cv.error && COMPOSE_ERRORS[cv.error]) nodes.push(line('compose-line is-error', COMPOSE_ERRORS[cv.error]))
+    // New assistant lines since the last render (a session gaining a reply
+    // that is already finished, say) settle in too.
+    const before = historySeen
+    historySeen = new Set(history.map((m) => String(m.id ?? '')))
+    const freshHistory = []
+    if (before) {
+      let k = 0
+      for (const m of history) {
+        if (m.role === 'user') continue
+        if (!before.has(String(m.id ?? ''))) freshHistory.push(k)
+        k++
+      }
+    }
     markRuns(nodes, cv.sent && cv.reply ? cv.reply.body : null)
-    composeEls.lines.replaceChildren(...nodes)
+    const handoff = replyBorn && hadTyping
+    if (replyBorn && cv.reply) exitThinking(typingWas)
+    syncLines(composeEls.lines, nodes)
+    if (replyBorn && replyEl) markIncoming(replyEl, handoff)
+    if (freshHistory.length) {
+      const theirs = nodes.filter((n) => n.classList.contains('is-theirs'))
+      for (const i of freshHistory) if (theirs[i]) markIncoming(theirs[i], false)
+    }
     for (const node of nodes) attachPreviews(node)
     // Newest at the bottom, in view: whenever the session gains a message
     // (or is reset) the box goes back to the end; otherwise a reader who
