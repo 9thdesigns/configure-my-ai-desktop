@@ -183,6 +183,8 @@ pageTest('chat: stuck to the bottom, a new message scrolls into view; scrolled u
   assert.ok(s.max - s.top < 2, 'opens at the bottom')
   await push(page, thread(1, 17))
   await flush(page)
+  // The thread glides to its end over a few frames (Grok Bot incoming feel).
+  await page.waitForFunction(() => { const el = document.querySelector('[data-role="messages"]'); return el.scrollHeight - el.clientHeight - el.scrollTop < 2 }, null, { timeout: 2000 })
   s = await scroll(page)
   assert.ok(s.max - s.top < 2, 'still at the bottom after a new message')
 
